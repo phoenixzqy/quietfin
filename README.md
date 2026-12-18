@@ -17,3 +17,7 @@ Typed searches go to DuckDuckGo on submission. Restored tabs load their sites. W
 The optional password protects **Quietfin's own bookmarks, tab URLs and history**, not the entire engine profile. AES-GCM records use scrypt on desktop or PBKDF2-HMAC-SHA256 on Android. Cookie lifetimes are controlled by websites and engines. Cache, cookies, downloads, prior unencrypted copies and OS backups may remain accessible. Lock manually or after one minute away (Android checks on resume). There is no password recovery. Clearing the history list does not clear site storage.
 
 See [acceptance](docs/acceptance.md) before distribution. Production signing and notarization require the maintainer's identities.
+
+## Release
+
+Only dispatch **Draft release** from `main` after local checks, with a new `vX.Y.Z` tag matching the package version. Pushes and pull requests never schedule builds. The workflow creates a private draft with portable desktop ZIPs, an unsigned release APK and SHA-256 checksums. Sign the APK offline with the maintained Android identity, sign/notarize desktop builds, replace draft assets and regenerate checksums before publishing. Never upload keys or debug profiles.

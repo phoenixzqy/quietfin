@@ -1,0 +1,85 @@
+name: Draft release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: New preview tag (vX.Y.Z)
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency: quietfin-release
+jobs:
+  android:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate release tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: ./gradlew --no-daemon :android:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: android/build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+  desktop:
+    needs: android
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci && npm run check
+      - if: runner.os == 'Windows'
+        run: |
+          npm run pack -- win32 x64
+          Compress-Archive out/Quietfin-win32-x64 Quietfin-win32-x64.zip
+      - if: runner.os == 'macOS'
+        run: |
+          for arch in arm64 x64; do
+            npm run pack -- darwin "$arch"
+            bundle="out/Quietfin-darwin-$arch/Quietfin.app"
+            codesign --force --deep --sign - "$bundle"
+            codesign --verify --deep --strict "$bundle"
+            ditto -c -k --keepParent "$bundle" "Quietfin-darwin-$arch.zip"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: Quietfin-*.zip
+          if-no-files-found: error
+          retention-days: 1
+  draft:
+    needs: desktop
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          sha256sum *.zip *.apk > SHA256SUMS
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "Quietfin $TAG" --notes 'Preview. Android needs signing. Desktop builds lack production signatures. Complete docs/acceptance.md before publishing.' *.zip *.apk SHA256SUMS
