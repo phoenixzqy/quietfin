@@ -26,18 +26,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: ./gradlew --no-daemon :android:assembleRelease
+      - run: ./gradlew --no-daemon :android:assemblePreview
       - uses: actions/upload-artifact@v4
         with:
           name: android
-          path: android/build/outputs/apk/release/*-unsigned.apk
+          path: android/build/outputs/apk/preview/android-preview.apk
           if-no-files-found: error
           retention-days: 1
   desktop:
     needs: android
     strategy:
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -52,15 +52,6 @@ jobs:
         run: |
           npm run pack -- win32 x64
           Compress-Archive out/Quietfin-win32-x64 Quietfin-win32-x64.zip
-      - if: runner.os == 'macOS'
-        run: |
-          for arch in arm64 x64; do
-            npm run pack -- darwin "$arch"
-            bundle="out/Quietfin-darwin-$arch/Quietfin.app"
-            codesign --force --deep --sign - "$bundle"
-            codesign --verify --deep --strict "$bundle"
-            ditto -c -k --keepParent "$bundle" "Quietfin-darwin-$arch.zip"
-          done
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.os }}
@@ -82,4 +73,4 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           sha256sum *.zip *.apk > SHA256SUMS
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "Quietfin $TAG" --notes 'Preview. Android needs signing. Desktop builds lack production signatures. Complete docs/acceptance.md before publishing.' *.zip *.apk SHA256SUMS
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "Quietfin $TAG" --notes 'Private test only. Android uses an ephemeral test certificate, not upgrade compatible. Windows is unsigned. Attach notarized Mac builds, replace preview assets with signed production packages and complete docs/acceptance.md before publication.' *.zip *.apk SHA256SUMS

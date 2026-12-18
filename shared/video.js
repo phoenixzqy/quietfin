@@ -5,7 +5,7 @@
   if (!video.quietfinSeek) {
     video.quietfinSeek = delta => {
       if (!Number.isFinite(video.duration) || !video.seekable.length) return false
-      video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + delta))
+      if (delta) video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + delta))
       return true
     }
     document.addEventListener('dblclick', event => {

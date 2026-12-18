@@ -6,8 +6,16 @@ android {
         applicationId 'app.quietfin'
         minSdk 28
         targetSdk 36
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 6
+        versionName '0.1.6'
+    }
+    buildTypes {
+        preview {
+            initWith release
+            signingConfig signingConfigs.debug
+            debuggable false
+            versionNameSuffix '-preview'
+        }
     }
     sourceSets.main.assets.srcDirs = ['../shared']
 }

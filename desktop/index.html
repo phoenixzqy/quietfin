@@ -1,8 +1,14 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'">
 <title>Quietfin</title><link rel="stylesheet" href="style.css"></head><body>
-<header hidden><section><img src="../assets/fin.png" width="30" alt="Quietfin"><div id="tabs"></div><button data-action="new" title="New tab">＋</button></section>
+<header hidden><section><img src="../assets/fin.png" width="30" alt="Quietfin"><div id="tabs"></div><button data-action="new" title="New tab">＋</button><button data-action="tabs">All tabs</button></section>
 <nav><button data-action="back" title="Back">←</button><button data-action="next" title="Forward">→</button><button data-action="reload" title="Reload">↻</button>
 <form id="location"><input id="address" spellcheck="false" autocomplete="off" placeholder="Search DuckDuckGo or enter address"></form>
-<button data-action="star" title="Toggle bookmark">☆</button><button data-action="bookmarks">Saved</button><button data-action="history">History</button><button id="lock">Protect</button></nav></header>
-<main><img src="../assets/fin.png" width="76" alt=""><h1>Quietfin</h1><p></p><div id="items"></div></main><script src="ui.js"></script></body></html>
+<button data-action="star" title="Toggle bookmark">☆</button><button data-action="bookmarks">Saved</button><button data-action="history">History</button><button id="lock">Lock</button></nav></header>
+<main><img src="../assets/fin.png" width="76" alt=""><h1>Quietfin</h1><p></p><div id="items"></div></main>
+<dialog id="clear-history" aria-labelledby="clear-title">
+  <h2 id="clear-title">Clear browsing history?</h2>
+  <p>This removes all visits, including hidden search results. Your tabs, bookmarks and website logins stay intact.</p>
+  <footer><button autofocus id="cancel-clear">Cancel</button><button id="confirm-clear">Clear all visits</button></footer>
+</dialog>
+<script src="ui.js"></script></body></html>

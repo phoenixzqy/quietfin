@@ -1,5 +1,5 @@
 {
-  "name":"quietfin", "productName":"Quietfin", "private":true, "version":"0.1.0",
+  "name":"quietfin", "productName":"Quietfin", "private":true, "version":"0.1.6",
   "main":"desktop/main.js",
   "scripts":{"start":"electron .","check":"node --check desktop/core.js && node --check desktop/main.js && node --check desktop/ui.js && node --check desktop/preload.js && node --check shared/video.js && node --check scripts/package.js","pack":"node scripts/package.js"},
   "devDependencies":{"electron":"45.8.2","@electron/packager":"20.3.1"}

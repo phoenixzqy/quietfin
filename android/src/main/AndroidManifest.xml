@@ -3,6 +3,8 @@
     <application android:label="Quietfin" android:icon="@drawable/fin" android:allowBackup="false" android:enableOnBackInvokedCallback="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar" android:usesCleartextTraffic="true">
         <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+        <activity android:name=".Guest" android:process=":guest" android:exported="false" android:noHistory="true"
+            android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout" />
         <activity android:name=".Browser" android:exported="true" android:launchMode="singleTask"
             android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout">
             <intent-filter>
