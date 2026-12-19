@@ -54,7 +54,7 @@ See [acceptance](docs/acceptance.md) before distribution. Production signing and
 
 ## Release
 
-Only dispatch **Draft release** from `main` after local checks, with a new `vX.Y.Z` tag matching the package version. Pushes and pull requests never schedule builds. The draft contains a Windows ZIP, a non-debuggable Android preview signed with the maintained key, and checksums. macOS previews are built locally, not by the release pipeline. These are private test assets, not production packages. Android updates require the same signing certificate and a higher `versionCode`. Older hosted previews used ephemeral keys and cannot update to the maintained signer unless their original key is available. Do not uninstall to force an update without backing up your data.
+Only dispatch **Draft release** from `main` after local checks, with a `vX.Y.Z` tag matching the package version. A new tag creates a draft; redispatching an existing draft replaces its assets and checksums and updates its target revision without changing the version. Published releases cannot be overwritten. Pushes and pull requests never schedule builds. The draft contains a Windows ZIP, a non-debuggable Android preview signed with the maintained key, and checksums. macOS previews are built locally, not by the release pipeline. These are private test assets, not production packages. Android updates require the same signing certificate and a higher `versionCode`. Older hosted previews used ephemeral keys and cannot update to the maintained signer unless their original key is available. Do not uninstall to force an update without backing up your data.
 
 ### Android signing
 

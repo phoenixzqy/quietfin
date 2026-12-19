@@ -95,5 +95,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
+          set -euo pipefail
           sha256sum *.zip *.apk > SHA256SUMS
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "Quietfin $TAG" --notes 'Private test only. Android uses the maintained signing certificate; updates require the same certificate and a higher versionCode. Older ephemeral-signed previews are incompatible: do not uninstall to force an update without backing up your data. Windows is unsigned. macOS test builds are local only. Complete docs/acceptance.md and replace unapproved production packages before publication.' *.zip *.apk SHA256SUMS
+          notes='Private test only. Android uses the maintained signing certificate; updates require the same certificate and a higher versionCode. Older ephemeral-signed previews are incompatible: do not uninstall to force an update without backing up your data. Windows is unsigned. macOS test builds are local only. Complete docs/acceptance.md and replace unapproved production packages before publication.'
+          if draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft'); then
+            test "$draft" = true || { echo 'Refusing to replace a published release.' >&2; exit 1; }
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber *.zip *.apk SHA256SUMS
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Quietfin $TAG" --notes "$notes"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "Quietfin $TAG" --notes "$notes" *.zip *.apk SHA256SUMS
+          fi
