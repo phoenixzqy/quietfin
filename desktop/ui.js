@@ -275,6 +275,9 @@ function settings(state,items){
   preference('Browser theme',['System','Light','Dark'],theme,choice=>send('preference',{key:'theme',choice}))
   preference('Tab layout',['Horizontal','Vertical'],state.vertical?'Vertical':'Horizontal',()=>send('vertical'))
   element(items,'h2','Privacy and security')
+  preference('Secure DNS',['System','Cloudflare (encrypted)'],state.secureDns==='cloudflare'?'Cloudflare (encrypted)':'System',
+    choice=>send('preference',{key:'secureDns',choice:choice==='System'?'system':'cloudflare'}))
+  element(items,'p','Cloudflare receives DNS queries when selected. Encrypted DNS enables encrypted TLS hostnames (ECH) on supported sites. If Cloudflare is unreachable, name resolution fails instead of falling back to unencrypted DNS.')
   const row=element(items,'div','','preference')
   const description=element(row,'div')
   element(description,'strong',`PIN protection · ${state.protected?'On':'Off'}`)

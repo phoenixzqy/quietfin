@@ -34,6 +34,10 @@ Inspection is available in all build variants, but not in Guest mode or for the 
 
 ## Privacy boundary
 
+Desktop **Settings → Secure DNS** defaults to the system resolver. Choosing **Cloudflare (encrypted)** sends DNS queries to Cloudflare over HTTPS, allowing Chromium to obtain ECH records and encrypt TLS hostnames on supported sites. This can resolve TLS failures caused by hostname filtering. Reload the affected page after changing the setting. Cloudflare mode does not fall back to unencrypted DNS if the provider is unavailable. Website TLS certificates are still checked.
+
+Android **Settings → Secure DNS · Android Private DNS** opens system settings. Choose the provider hostname `one.one.one.one` for Cloudflare, then return and reload. Private DNS affects all apps. WebView uses Android networking, so this is not the desktop DoH implementation and ECH compatibility must be checked on the device. Keep Android System WebView updated.
+
 On desktop and Android, focusing the address bar shows up to six recent sites. Typing filters local history by hostname, page title and path. Choose a result by click or tap, or use the desktop arrow keys and Enter. Use **×** to remove one history entry without opening it or deleting a bookmark. On Android an earlier visit to the same address can still appear. Escape dismisses desktop suggestions. There is no separate suggestion database, remote autocomplete or prefetching. Clearing history clears the suggestions, and Guest mode does not access them.
 
 Desktop tabs may request site-declared icons from other HTTPS hosts without credentials or a referrer. Quietfin stores the rendered icon with page metadata. Downloaded files are outside the library, including when a PIN is enabled.

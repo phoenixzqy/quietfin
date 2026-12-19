@@ -4,6 +4,10 @@ History regression: visit two local pages, bookmark one and set a persistent tes
 
 Record build revision, OS, architecture and engine version. A successful package build is not a device pass.
 
+Desktop Secure DNS: confirm System is the default, choosing Cloudflare persists after restart and PIN unlock, and returning to System restores automatic resolver selection. For a hostname-filtered endpoint, compare HEAD requests and verify successful connections use ECH in Chromium's network log with certificate validation enabled. Do not retrieve media for this check. Confirm the provider disclosure and failure behavior when the selected resolver is unavailable.
+
+Android Private DNS: check that the action opens system settings or the wireless-settings fallback, Cancel changes nothing, and any protected profile locks when leaving Quietfin. Configure a provider on a test device, return and check an HTTPS HEAD request to the affected host using WebView inspection. Record Android and WebView versions; system Private DNS alone does not prove ECH is used. Do not retrieve images or videos for this check.
+
 Suggestion removal: bookmark one of two visited pages. Filter the address list and use × on the bookmarked visit. Confirm no navigation, the query stays intact, the other visit remains, and the bookmark and open tab survive a restart. On Android, verify the remaining timestamps after removing a repeated visit.
 
 Address suggestions: visit several controlled sites and restart. Check recent hosts on focus and matches by domain, title and path while typing. Verify no requests before selection or submission. Test pointer selection, desktop arrows, Enter and Escape, Android tap and Back, and confirm clearing history, locking or switching to Guest hides personal suggestions.

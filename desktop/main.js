@@ -2,6 +2,7 @@ const {app,BrowserWindow,WebContentsView,ipcMain,session,Menu,powerMonitor,nativ
 const fs = require('node:fs')
 const path = require('node:path')
 const {web,destination,engines,derive,seal,open} = require('./core')
+const configureNetwork=require('./network')
 const visitedSites=require('./suggestions')
 let dropdown,results=[],highlight=-1
 function dismissSites(){
@@ -448,6 +449,7 @@ function endSession(){
   if(!profile)return
   dismissSites()
   save();secret?.key.fill(0);secret=profile=null
+  configureNetwork(app,'system')
   downloads.publish()
   fullscreen=false;win.setFullScreen(false)
   tabs.splice(0).forEach(dispose)
@@ -470,6 +472,7 @@ function restore({pin,previous,confirm,allowHint}){
   const record=fs.existsSync(file)?read():{data:{index:0,urls:[''],bookmarks:[],history:[]}}
   const key=record.salt?derive(mode==='migrate'?previous:pin,record.salt):null
   try{profile=open(record,key)}catch{return render('Incorrect PIN or previous password.')}
+  configureNetwork(app,profile.secureDns)
   secret=mode==='migrate'?derive(pin):key
   if(secret&&allowHint===true)secret.hint=pin[0]+pin.at(-1)
   const saved=profile.split
@@ -543,6 +546,12 @@ function action(name,value){
   if(name==='protection')return setProtection(value)
   if(name==='download-control'&&tab.internal==='downloads')return downloads.command(value)
   if(name==='preference'&&tab.internal==='settings'){
+    if(value.key==='secureDns'&&['system','cloudflare'].includes(value.choice)){
+      profile.secureDns=value.choice
+      configureNetwork(app,value.choice)
+      session.fromPartition('persist:sites').clearHostResolverCache().catch(()=>{})
+      save();render();notice('Secure DNS updated. Reload the affected page to retry its connections.');return
+    }
     if(value.key==='engine'&&Object.hasOwn(engines,value.choice))profile.engine=value.choice
     if(value.key==='theme'&&['System','Light','Dark'].includes(value.choice))profile.theme=value.choice
     save();render();return
@@ -693,6 +702,7 @@ function shortcut(event,input){
   if(name==='focus')focusRegion('address');else action(name)
 }
 app.whenReady().then(()=>{
+  configureNetwork(app,'system')
   file=path.join(app.getPath('userData'),'library.json')
   const sites=session.fromPartition('persist:sites')
   sites.setPermissionRequestHandler((page,permission,callback)=>callback(permission==='fullscreen'))

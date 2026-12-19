@@ -347,8 +347,9 @@ public class Browser extends Activity {
     private void settings() {
         String[] options={"Search engine · "+ENGINES[engine()], "Page text size · "+library.data.optInt("textZoom",100)+"%",
             webInspection?"Disable WebView inspection":"Enable WebView inspection", "Theme · "+library.data.optString("theme","System"),
-            library.hasPin()?"Turn off PIN protection":"Turn on PIN protection"};
+            library.hasPin()?"Turn off PIN protection":"Turn on PIN protection", "Secure DNS · Android Private DNS"};
         dialog=sheet().setTitle("Settings").setItems(options,(box,index)->{
+            if(index==5){privateDns();return;}
             if(index==2){toggleWebInspection();return;}
             if(index==4){protection();return;}
             if(index==3){
@@ -377,6 +378,18 @@ public class Browser extends Activity {
                     save();settings();
                 }).setNegativeButton("Cancel",null).show();
         }).setNegativeButton("Done",null).show();
+    }
+
+    private void privateDns() {
+        dialog=sheet().setTitle("Android Private DNS")
+            .setMessage("Choose Private DNS provider hostname in Android settings and enter one.one.one.one for Cloudflare. This changes DNS for all apps and sends DNS queries to Cloudflare. Return to Quietfin and reload the affected page. Compatibility depends on your Android and WebView versions.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Open settings",(box,which)->{
+                try { startActivity(new Intent("android.settings.PRIVATE_DNS_SETTINGS")); }
+                catch(ActivityNotFoundException|SecurityException error){
+                    try { startActivity(new Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)); }
+                    catch(ActivityNotFoundException|SecurityException unavailable){toast("Open Android Settings and search for Private DNS.");}
+                }
+            }).show();
     }
 
     private void focusAddress() {
