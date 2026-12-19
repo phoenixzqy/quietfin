@@ -4,6 +4,8 @@ History regression: visit two local pages, bookmark one and set a persistent tes
 
 Record build revision, OS, architecture and engine version. A successful package build is not a device pass.
 
+Android signing: build two increasing versions with the maintained key and verify both APK signatures against `android/release-cert.sha256`. On a test device, use `adb install -r` to update without uninstalling and confirm the library and site storage survive. Missing, partial or incorrect signing credentials must fail hosted builds; a different valid signer must fail fingerprint verification before upload. Confirm the restored keystore is removed after success and failure. Local debug-key builds and old ephemeral-key previews are not compatible with the maintained signer. Never uninstall a personal profile to pass this gate.
+
 Desktop Secure DNS: confirm System is the default, choosing Cloudflare persists after restart and PIN unlock, and returning to System restores automatic resolver selection. For a hostname-filtered endpoint, compare HEAD requests and verify successful connections use ECH in Chromium's network log with certificate validation enabled. Do not retrieve media for this check. Confirm the provider disclosure and failure behavior when the selected resolver is unavailable.
 
 Android Private DNS: check that the action opens system settings or the wireless-settings fallback, Cancel changes nothing, and any protected profile locks when leaving Quietfin. Configure a provider on a test device, return and check an HTTPS HEAD request to the affected host using WebView inspection. Record Android and WebView versions; system Private DNS alone does not prove ECH is used. Do not retrieve images or videos for this check.

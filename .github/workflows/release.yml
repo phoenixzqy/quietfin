@@ -28,7 +28,32 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: ./gradlew --no-daemon :android:assemblePreview
+      - name: Restore maintained Android signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64" || { echo 'ANDROID_KEYSTORE_BASE64 is required; refusing temporary signing.' >&2; exit 1; }
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/quietfin-android.p12"
+      - name: Build signed Android preview
+        env:
+          QUIETFIN_REQUIRE_SIGNING: '1'
+          QUIETFIN_ANDROID_KEYSTORE: ${{ runner.temp }}/quietfin-android.p12
+          QUIETFIN_ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          QUIETFIN_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          QUIETFIN_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon :android:assemblePreview
+      - name: Verify maintained signer
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs android/build/outputs/apk/preview/android-preview.apk > "$RUNNER_TEMP/quietfin-signer.txt"
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/quietfin-signer.txt")
+          expected=$(cat android/release-cert.sha256)
+          test -n "$actual" && test "$actual" = "$expected" || { echo 'Android signing certificate changed; refusing incompatible release.' >&2; exit 1; }
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/quietfin-android.p12" "$RUNNER_TEMP/quietfin-signer.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: android
@@ -71,4 +96,4 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           sha256sum *.zip *.apk > SHA256SUMS
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "Quietfin $TAG" --notes 'Private test only. Android uses an ephemeral test certificate, not upgrade compatible. Windows is unsigned. macOS test builds are local only. Replace preview assets with signed production packages, regenerate checksums and complete docs/acceptance.md before publication.' *.zip *.apk SHA256SUMS
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "Quietfin $TAG" --notes 'Private test only. Android uses the maintained signing certificate; updates require the same certificate and a higher versionCode. Older ephemeral-signed previews are incompatible: do not uninstall to force an update without backing up your data. Windows is unsigned. macOS test builds are local only. Complete docs/acceptance.md and replace unapproved production packages before publication.' *.zip *.apk SHA256SUMS

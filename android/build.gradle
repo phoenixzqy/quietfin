@@ -1,4 +1,10 @@
 plugins { id 'com.android.application' version '9.1.0' }
+def signingNames = ['QUIETFIN_ANDROID_KEYSTORE', 'QUIETFIN_ANDROID_STORE_PASSWORD', 'QUIETFIN_ANDROID_KEY_ALIAS', 'QUIETFIN_ANDROID_KEY_PASSWORD']
+def signingValues = signingNames.collect { System.getenv(it) }
+def signingReady = signingValues.every { it != null && !it.isBlank() }
+if ((System.getenv('QUIETFIN_REQUIRE_SIGNING') == '1' || signingValues.any { it != null }) && !signingReady) {
+    throw new GradleException('All Quietfin Android signing environment variables are required. No temporary signing key will be used.')
+}
 android {
     namespace 'app.quietfin'
     compileSdk 36
@@ -9,10 +15,23 @@ android {
         versionCode 10
         versionName '0.1.10'
     }
+    signingConfigs {
+        if (signingReady) {
+            maintained {
+                storeFile file(signingValues[0])
+                storePassword signingValues[1]
+                keyAlias signingValues[2]
+                keyPassword signingValues[3]
+            }
+        }
+    }
     buildTypes {
+        release {
+            if (signingReady) signingConfig signingConfigs.maintained
+        }
         preview {
             initWith release
-            signingConfig signingConfigs.debug
+            if (!signingReady) signingConfig signingConfigs.debug
             debuggable false
             versionNameSuffix '-preview'
         }
