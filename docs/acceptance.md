@@ -4,6 +4,8 @@ History regression: visit two local pages, bookmark one and set a persistent tes
 
 Record build revision, OS, architecture and engine version. A successful package build is not a device pass.
 
+Inspector regression: on desktop, open a controlled page from an unlocked test profile, inspect an element and verify DevTools targets that page, not the browser controls. Switch tabs, then switch away from Quietfin and verify it locks and closes all inspectors. On Android (including the non-debuggable preview), verify no targets are exposed before opt-in. Enable inspection and attach from desktop Chrome, then verify disabling inspection or pausing Quietfin removes the targets. Confirm inspection stays off after unlocking again. Guest and locked screens must not offer inspection on either platform.
+
 1. Launch a fresh profile offline. Check toolbar, tab overflow, keyboard and touch. Navigate to a controlled page, use back/forward, bookmark, download, close and restart. Verify local state and persistent cookies. Remove the bookmark and clear history. Confirm invalid TLS is rejected.
 2. Set a PIN and restart. Check migration from an existing password, incorrect PIN, immediate re-lock on app switch, external links and session restore. Check guest isolation across visits, denied downloads and unavailable export. Verify personal bookmark JSON includes only titles and URLs. Inspect app-owned storage for plaintext test URLs. Engine data is out of scope for library encryption.
 3. Check horizontal, vertical, square and live media on Android and desktop. Verify seek boundaries, a single 15-second jump per gesture, center controls, unsupported players and exit orientation. Test an embedded player separately.

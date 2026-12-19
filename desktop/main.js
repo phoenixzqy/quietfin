@@ -107,6 +107,15 @@ function create(url='',restoring=false){
     if(profile && current()===tab){fullscreen=true;layout();page.executeJavaScriptInIsolatedWorld(1001,[{code:video}]).catch(()=>{})}
   })
   page.on('leave-html-full-screen',()=>{fullscreen=false;layout()})
+  if(!guest)page.on('context-menu',(_,params)=>{
+    if(inspectableTab()!==tab)return
+    Menu.buildFromTemplate([{label:'Inspect element',click:()=>{
+      if(inspectableTab()===tab){
+        page.openDevTools({mode:'right'})
+        page.inspectElement(params.x,params.y)
+      }
+    }}]).popup({window:win})
+  })
   page.on('before-input-event',shortcut)
   if(url)navigate(tab,url)
 }
@@ -194,7 +203,23 @@ function action(name,value){
   }
   save();render()
 }
+function inspectableTab(){
+  if(!profile||guest||panel)return
+  const tab=current()
+  if(tab?.url)return tab
+}
 function shortcut(event,input){
+  if(input.type==='keyDown'&&((input.key==='F12'&&!input.control&&!input.meta&&!input.alt&&!input.shift)||
+    (input.key.toLowerCase()==='i'&&(process.platform==='darwin'?input.meta&&input.alt:input.control&&input.shift)))){
+    const tab=inspectableTab()
+    if(!tab)return
+    event.preventDefault()
+    if(input.isAutoRepeat)return
+    const page=tab.view.webContents
+    if(page.isDevToolsOpened())page.closeDevTools()
+    else page.openDevTools({mode:'right'})
+    return
+  }
   if(guest&&(input.control||input.meta)&&['s','p','d'].includes(input.key.toLowerCase())){event.preventDefault();return}
   if(!profile||input.type!=='keyDown'||!(input.control||input.meta))return
   const name={l:'focus',t:'new',w:'close',r:'reload',d:'star',h:'history'}[input.key.toLowerCase()]
@@ -208,7 +233,7 @@ app.whenReady().then(()=>{
   sites.setPermissionRequestHandler((page,permission,callback)=>callback(permission==='fullscreen'))
   sites.setPermissionCheckHandler((page,permission)=>permission==='fullscreen')
   Menu.setApplicationMenu(process.platform==='darwin'?Menu.buildFromTemplate([{role:'appMenu'},{role:'editMenu'}]):null)
-  win=new BrowserWindow({width:1180,height:820,minWidth:740,minHeight:400,title:'Quietfin',icon:path.join(__dirname,'../assets/fin.png'),webPreferences:{preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true}})
+  win=new BrowserWindow({width:1180,height:820,minWidth:740,minHeight:400,title:'Quietfin',icon:path.join(__dirname,'../assets/fin.png'),webPreferences:{preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true,devTools:false}})
   win.webContents.on('will-navigate',event=>event.preventDefault())
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   win.webContents.on('before-input-event',shortcut)

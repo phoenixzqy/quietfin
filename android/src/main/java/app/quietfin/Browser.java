@@ -36,6 +36,7 @@ public class Browser extends Activity {
     private GestureDetector gestures;
     private boolean canSeek;
     private boolean swallowTap;
+    private boolean webInspection;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -82,6 +83,7 @@ public class Browser extends Activity {
     }
 
     private void lock() {
+        setWebInspection(false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         if (dialog != null) dialog.dismiss();
         leaveMovie();
@@ -461,8 +463,25 @@ public class Browser extends Activity {
         if (web(active.getUrl())) active.reload();
     }
 
+    private void setWebInspection(boolean enabled) {
+        WebView.setWebContentsDebuggingEnabled(enabled);
+        webInspection = enabled;
+    }
+
+    private void toggleWebInspection() {
+        if (webInspection) { setWebInspection(false); return; }
+        dialog = new AlertDialog.Builder(this).setTitle("Enable WebView inspection?")
+                .setMessage("Authorized ADB computers can inspect and modify all open pages until you disable inspection or Quietfin locks. Use a test profile and a trusted computer.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Enable", (box, which) -> {
+                    if (active == null) return;
+                    setWebInspection(true);
+                    toast("Open chrome://inspect/#devices on your computer");
+                }).show();
+    }
+
     private void menu() {
-        String[] labels = {"Back", "Forward", "Reload", "☆   Add / remove bookmark", "Bookmarks", "History", "Lock", "Open in another browser", desktopTabs.contains(active)?"Use mobile site":"Request desktop site"};
+        String[] labels = {"Back", "Forward", "Reload", "☆   Add / remove bookmark", "Bookmarks", "History", "Lock", "Open in another browser", desktopTabs.contains(active)?"Use mobile site":"Request desktop site", webInspection?"Disable WebView inspection":"Enable WebView inspection"};
         dialog = new AlertDialog.Builder(this).setItems(labels, (box,index)->{
             switch(index) {
                 case 0: if (active.canGoBack()) active.goBack(); break;
@@ -478,6 +497,7 @@ public class Browser extends Activity {
                 case 4: list("saved"); break;
                 case 5: list("history"); break;
                 case 8: toggleDesktop(); break;
+                case 9: toggleWebInspection(); break;
                 case 7:
                     if (!web(active.getUrl())) return;
                     Intent external = new Intent(Intent.ACTION_VIEW, Uri.parse(active.getUrl()));

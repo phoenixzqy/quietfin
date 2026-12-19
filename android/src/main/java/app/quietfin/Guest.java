@@ -18,6 +18,7 @@ public final class Guest extends Activity {
         super.onCreate(state);
         if (!initialized) {
             WebView.setDataDirectorySuffix("guest");
+            WebView.setWebContentsDebuggingEnabled(false);
             initialized=true;
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
