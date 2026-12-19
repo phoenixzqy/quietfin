@@ -7,6 +7,7 @@ An early local-first browser for Windows, macOS and Android. No Quietfin account
 ## Run locally
 
 - Desktop: Node 24, `npm ci`, `npm run check`, `npm start`. Use Ctrl/Cmd + L, T, W, R, D or H for address, new tab, close, reload, bookmark and history. `npm run pack` produces a portable bundle for the current OS in `out/`. Package on the target OS for native icons and signing.
+- macOS test app: Quit Quietfin and run `node scripts/build-local-mac.js` with Node 24. It builds and verifies a local app before replacing `~/Downloads/Quietfin.app`. It does not touch the browser profile. This app is ad-hoc signed for local testing, not distribution.
 - Android: JDK 17, Android SDK platform 36 and build tools 36.0.0. Set `ANDROID_HOME`, run `./gradlew :android:assembleDebug`, then `adb install -r android/build/outputs/apk/debug/android-debug.apk`. Android 9+; keep system WebView current. Tap the tab count to manage tabs, or ⋮ for bookmarks, history and protection.
 - Video: open a standard HTML video fullscreen. Double-tap the outer 30% to skip 15 seconds on supported players. Android requests orientation based on media dimensions. Embedded players, live streams, DRM and OS rotation policies can limit this.
 
@@ -31,7 +32,7 @@ See [acceptance](docs/acceptance.md) before distribution. Production signing and
 
 ## Release
 
-Only dispatch **Draft release** from `main` after local checks, with a new `vX.Y.Z` tag matching the package version. Pushes and pull requests never schedule builds. The draft contains a Windows ZIP, ad-hoc signed Mac ZIPs for Apple silicon and Intel, a test-signed non-debuggable Android preview and checksums. These are private test assets, not production packages. Each hosted Android runner uses an ephemeral key: do not install over an existing profile signed by a different key or uninstall to force an update. Use `./gradlew :android:assemblePreview` on the same workstation for upgrade-compatible local tests. Release APKs still require the maintained signing identity. Never upload keys or debug profiles.
+Only dispatch **Draft release** from `main` after local checks, with a new `vX.Y.Z` tag matching the package version. Pushes and pull requests never schedule builds. The draft contains a Windows ZIP, a test-signed non-debuggable Android preview and checksums. macOS previews are built locally, not by the release pipeline. These are private test assets, not production packages. Each hosted Android runner uses an ephemeral key: do not install over an existing profile signed by a different key or uninstall to force an update. Use `./gradlew :android:assemblePreview` on the same workstation for upgrade-compatible local tests. Release APKs still require the maintained signing identity. Never upload keys or debug profiles.
 
 Build distribution Mac packages on a Mac with the Developer ID Application identity in Keychain. Set `QUIETFIN_MAC_IDENTITY` and `QUIETFIN_NOTARY_PROFILE` (the name of a configured notarytool Keychain profile), run `npm run pack -- darwin arm64` and repeat for `x64`. Verify each app with `codesign --verify --deep --strict`, `xcrun stapler validate` and `spctl --assess --type execute` before archiving with `ditto -c -k --keepParent`. Do not distribute ad-hoc builds. Replace all test assets with approved production packages and regenerate checksums before publishing.
 

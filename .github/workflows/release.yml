@@ -37,16 +37,7 @@ jobs:
           retention-days: 1
   desktop:
     needs: android
-    strategy:
-      matrix:
-        include:
-          - os: windows-latest
-            arch: x64
-          - os: macos-15
-            arch: arm64
-          - os: macos-15
-            arch: x64
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -56,17 +47,12 @@ jobs:
         with:
           node-version: 24
       - run: npm ci && npm run check
-      - if: runner.os == 'Windows'
-        run: |
+      - run: |
           npm run pack -- win32 x64
           Compress-Archive out/Quietfin-win32-x64 Quietfin-win32-x64.zip
-      - if: runner.os == 'macOS'
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: bash scripts/mac-preview.sh "$ARCH"
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.os }}-${{ matrix.arch }}
+          name: windows-x64
           path: Quietfin-*.zip
           if-no-files-found: error
           retention-days: 1
@@ -85,4 +71,4 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           sha256sum *.zip *.apk > SHA256SUMS
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "Quietfin $TAG" --notes 'Private test only. Android uses an ephemeral test certificate, not upgrade compatible. Windows is unsigned. The Apple silicon and Intel Mac ZIPs are ad-hoc signed, not notarized. Replace preview assets with signed production packages, regenerate checksums and complete docs/acceptance.md before publication.' *.zip *.apk SHA256SUMS
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "Quietfin $TAG" --notes 'Private test only. Android uses an ephemeral test certificate, not upgrade compatible. Windows is unsigned. macOS test builds are local only. Replace preview assets with signed production packages, regenerate checksums and complete docs/acceptance.md before publication.' *.zip *.apk SHA256SUMS
