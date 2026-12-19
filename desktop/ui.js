@@ -77,22 +77,53 @@ function bindTab(item,id,vertical){
   }
 }
 more.onclick=()=>send('more',more.getBoundingClientRect().left)
-find('#location').onsubmit=event=>{event.preventDefault();address.blur();send('go',address.value)}
+find('#location').onsubmit=event=>{
+  event.preventDefault();send(document.body.classList.contains('guest')?'go':'submit-address',address.value);address.blur()
+}
+let typed='',suggesting=false
+function suggest(step=0){
+  if(isRail||document.body.matches('.guest,.gate')||document.activeElement!==address)return
+  const box=find('#location').getBoundingClientRect()
+  send('suggest',{input:typed,left:Math.round(box.left),top:Math.ceil(box.bottom)+4,width:Math.floor(box.width),dark:document.body.classList.contains('dark'),step})
+}
+address.setAttribute('aria-autocomplete','list')
+address.setAttribute('aria-haspopup','listbox')
+browserUI.siteSelection((open,url,input,step)=>{
+  suggesting=open
+  if(open&&step&&input===typed&&document.activeElement===address)address.value=url||typed||(!editing?currentAddress:'')
+})
 let currentAddress='',editing=false,firstClick=false
-function selectAddress(){address.focus();address.select()}
-address.onfocus=()=>address.select()
+function selectAddress(){address.focus();address.select();typed='';suggest()}
+address.onfocus=()=>{address.select();typed='';suggest()}
 address.onmousedown=event=>{firstClick=event.button===0&&document.activeElement!==address}
 address.onclick=()=>{
   if(firstClick&&address.selectionStart===address.selectionEnd)address.select()
   firstClick=false
 }
-address.oninput=()=>{editing=true}
-address.onblur=()=>{editing=false}
+address.oninput=event=>{editing=true;typed=address.value;if(!event.isComposing)suggest()}
+address.onblur=()=>{
+  editing=false
+  if(suggesting)address.value=currentAddress
+  setTimeout(()=>{if(document.activeElement!==address)send('dismiss-sites')},120)
+}
 address.onkeydown=event=>{
-  if(event.key==='Escape'&&!event.isComposing){event.preventDefault();editing=false;address.value=currentAddress;address.select()}
+  if(event.isComposing)return
+  if(event.key==='Enter'){event.preventDefault();find('#location').requestSubmit();return}
+  if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+    if(document.body.classList.contains('guest'))return
+    event.preventDefault();suggest(event.key==='ArrowDown'?1:-1)
+  }
+  if(event.key==='Escape'){
+    event.preventDefault();send('dismiss-sites');editing=false;typed='';address.value=currentAddress;address.select()
+  }
 }
 browserUI.focus(region=>{
   if(find('dialog[open]')||document.body.classList.contains('gate'))return
+  if(region==='refresh-sites'){
+    const query=typed
+    address.focus();typed=query;editing=true;address.value=query
+    suggest();return
+  }
   if(region==='address')return selectAddress()
   if(region==='tabs'){
     if(isRail)previewRail(true)
@@ -383,7 +414,7 @@ function drawState(state){
     const nextAddress=state.panel?`quietfin://${state.panel}`:state.url
     if(previousTab!==state.ids[state.index]||state.panel&&nextAddress!==currentAddress)editing=false
     currentAddress=nextAddress
-    if(!editing&&address.value!==currentAddress){
+    if(!editing&&!suggesting&&address.value!==currentAddress){
       address.value=currentAddress
       if(document.activeElement===address)address.select()
     }

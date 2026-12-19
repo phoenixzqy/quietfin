@@ -2,6 +2,32 @@ const {app,BrowserWindow,WebContentsView,ipcMain,session,Menu,powerMonitor,nativ
 const fs = require('node:fs')
 const path = require('node:path')
 const {web,destination,engines,derive,seal,open} = require('./core')
+const visitedSites=require('./suggestions')
+let dropdown,results=[],highlight=-1
+function dismissSites(){
+  if(!results.length)return
+  results=[];highlight=-1
+  dropdown.setVisible(false);dropdown.webContents.send('matches',[],highlight,false)
+  win.webContents.send('site-selection',false,'')
+}
+function suggestSites({input,left,top,width,dark,step}){
+  if(!profile||guest||fullscreen||!win.isFocused())return dismissSites()
+  const [windowWidth,windowHeight]=win.getContentSize()
+  const limit=Math.min(6,Math.floor((windowHeight-top)/48))
+  const matches=visitedSites(profile.history,profile.details,input).slice(0,Math.max(0,limit))
+  if(!matches.length)return dismissSites()
+  results=matches
+  highlight=step?(highlight+step+results.length+1)%(results.length+1):-1
+  if(highlight===results.length)highlight=-1
+  dropdown.setBounds({x:left,y:top,width:Math.min(width,windowWidth-left),height:results.length*48})
+  dropdown.webContents.send('matches',results,highlight,dark)
+  dropdown.setVisible(true)
+  win.webContents.send('site-selection',true,results[highlight]?.url||'',input,step)
+}
+function chooseSite(url){
+  if(!profile||guest||!results.some(entry=>entry.url===url)||!profile.history.includes(url))return
+  dismissSites();action('go',url);current().view.webContents.focus()
+}
 const {webApp,siteWindow,readManifest,pictureInPicture} = require('./site-tools')
 const video = fs.readFileSync(path.join(__dirname,'../shared/video.js'),'utf8')
 app.enableSandbox()
@@ -62,7 +88,7 @@ function layout(){
   const size=horizontal?width:height-top
   const half=Math.round((size-8)*ratio)
   for(const tab of tabs){
-    tab.view.setVisible((split&&!fullscreen?shown[tab.group]===tab:tab===current()) && !!tab.url)
+    tab.view.setVisible((split&&!fullscreen?shown[tab.group]===tab:tab===current()) && (!!tab.url||tab.child))
     if(!split||fullscreen){tab.view.setBounds({x:left,y:top,width,height:Math.max(1,height-top)});continue}
     const offset=tab.group?half+8:0
     const extent=tab.group?size-offset:half
@@ -89,6 +115,7 @@ function render(message=''){
     url:current()?.url})
 }
 function activate(tab){
+  dismissSites()
   profile.index=tabs.indexOf(tab)
   shown[tab.group]=tab
 }
@@ -295,32 +322,44 @@ function preparePopup(popup,tab){
   popup.on('page-title-updated',event=>event.preventDefault())
   page.on('did-navigate',(_,url)=>popup.setTitle(web(url)?new URL(url).origin:'Quietfin — site popup'))
 }
-function create(url='',restoring=false,group=0){
-  const view=new WebContentsView({webPreferences:{partition:guest?.partition||'persist:sites',sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,devTools:!guest}})
-  const tab={view,url,group,restoring:restoring&&!!url,popups:new Set()}
+function sitePreferences(){
+  return {partition:guest?.partition||'persist:sites',sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,devTools:!guest}
+}
+function create(url='',restoring=false,group=0,webContents=null){
+  const view=new WebContentsView(webContents?{webContents}:{webPreferences:sitePreferences()})
+  const tab={view,url,group,child:!!webContents,restoring:restoring&&!!url,popups:new Set()}
   tabs.push(tab)
   win.contentView.addChildView(view,win.contentView.children.indexOf(sidebar))
   view.setVisible(false)
   const page=view.webContents
   page.on('focus',()=>{
+    dismissSites()
     if(!profile||!split||fullscreen||shown[tab.group]!==tab||tab===current())return
     activate(tab);save();render()
   })
-  page.setWindowOpenHandler(({url})=>{
+  page.setWindowOpenHandler(({url,disposition})=>{
     if(!profile||tab!==current()||tab.internal)return {action:'deny'}
     if(guest){
       if(web(url))action('go',url)
       return {action:'deny'}
     }
     if(url!=='about:blank'&&!web(url))return {action:'deny'}
-    return {action:'allow',overrideBrowserWindowOptions:{
-      webPreferences:{partition:'persist:sites',sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true}
-    },createWindow:({webContents})=>{
-      const popup=new BrowserWindow({webContents,parent:win,width:800,height:700,title:'Quietfin — site popup',fullscreenable:false})
-      preparePopup(popup,tab)
-      return webContents
+    const separate=disposition==='new-window'
+    return {action:'allow',outlivesOpener:!separate,overrideBrowserWindowOptions:{webPreferences:sitePreferences()},createWindow:({webContents:child})=>{
+      if(separate){
+        const popup=new BrowserWindow({webContents:child,parent:win,width:800,height:700,title:'Quietfin — site popup',fullscreenable:false})
+        preparePopup(popup,tab)
+      }else{
+        const opened=create(web(url)?url:'',false,tab.group,child)
+        const background=disposition==='background-tab'
+        if(!background)activate(opened)
+        save();render()
+        if(!background)child.focus()
+      }
+      return child
     }}
   })
+  if(webContents)page.once('destroyed',()=>closeTab(tab))
   for(const event of ['will-navigate','will-redirect'])page.on(event,(event,url)=>{if(!web(url))event.preventDefault()})
   function visited(event,url,main=true){
     if(!main || !profile || !tabs.includes(tab) || !web(url))return
@@ -385,16 +424,29 @@ function create(url='',restoring=false,group=0){
   page.on('leave-html-full-screen',()=>{fullscreen=false;layout()})
   if(!guest)page.on('context-menu',(_,params)=>pageMenu(tab,params))
   page.on('before-input-event',shortcut)
-  if(url)navigate(tab,url)
+  if(url&&!webContents)navigate(tab,url)
   return tab
 }
 function dispose(tab){
   for(const popup of tab.popups)popup.destroy()
   win.contentView.removeChildView(tab.view)
-  tab.view.webContents.close()
+  const page=tab.view.webContents
+  if(page&&!page.isDestroyed())page.close()
+}
+function closeTab(closing){
+  const target=tabs.indexOf(closing)
+  if(!profile||target<0)return
+  const active=current()
+  tabs.splice(target,1)
+  if(closing.url){closedTabs.push(closing.url);if(closedTabs.length>20)closedTabs.shift()}
+  if(!tabs.length)create()
+  activate(closing!==active?active:tabs.slice(target).find(item=>item.group===closing.group)||
+    tabs.slice(0,target).findLast(item=>item.group===closing.group)||shown[1-closing.group]||tabs[0])
+  syncGroups();dispose(closing);save();render()
 }
 function endSession(){
   if(!profile)return
+  dismissSites()
   save();secret?.key.fill(0);secret=profile=null
   downloads.publish()
   fullscreen=false;win.setFullScreen(false)
@@ -475,6 +527,13 @@ function action(name,value){
     return
   }
   if(guest&&!['go','lock','back','next','reload'].includes(name))return
+  if(name==='suggest')return suggestSites(value)
+  if(name==='dismiss-sites')return dismissSites()
+  if(name==='submit-address'){
+    if(results[highlight])return chooseSite(results[highlight].url)
+    dismissSites();return action('go',value)
+  }
+  if(name!=='sidebar-preview')dismissSites()
   const tab=current(),page=tab.view.webContents,nav=page.navigationHistory
   if(Object.hasOwn(internalPages,name)){
     const target=tabs.find(entry=>entry.internal)||create('',false,tab.group)
@@ -525,17 +584,7 @@ function action(name,value){
     case 'sidebar-pin':profile.sidebarPinned=profile.sidebarPinned===false;sidebarPreview=false;break
     case 'reopen':if(closedTabs.length)activate(create(closedTabs.pop(),false,tab.group));break
     case 'new':activate(create(value||'',false,tab.group));break
-    case 'close':{
-      const target=value??profile.index
-      if(!Number.isInteger(target)||!tabs[target])return
-      const closing=tabs.splice(target,1)[0]
-      if(closing.url){closedTabs.push(closing.url);if(closedTabs.length>20)closedTabs.shift()}
-      if(!tabs.length)create()
-      activate(closing!==tab?tab:tabs.slice(target).find(item=>item.group===closing.group)||
-        tabs.slice(0,target).findLast(item=>item.group===closing.group)||shown[1-closing.group]||tabs[0])
-      syncGroups();dispose(closing)
-      break
-    }
+    case 'close':return closeTab(tabs[value??profile.index])
     case 'select':if(Number.isInteger(value)&&tabs[value])activate(tabs[value]);break
     case 'split':{
       if(!splitModes.includes(value))return
@@ -676,11 +725,23 @@ app.whenReady().then(()=>{
     if(event.senderFrame===win.webContents.mainFrame)action(name,value)
     else if(event.senderFrame===rail.mainFrame&&profile?.vertical&&!guest&&railActions.has(name))action(name,value)
   })
-  win.on('resize',layout)
+  dropdown=new WebContentsView({webPreferences:{preload:path.join(__dirname,'suggestions-preload.js'),sandbox:true,contextIsolation:true,nodeIntegration:false,devTools:false}})
+  dropdown.setVisible(false);win.contentView.addChildView(dropdown)
+  dropdown.webContents.on('will-navigate',event=>event.preventDefault())
+  dropdown.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+  ipcMain.on('choose-site',(event,url)=>{if(event.senderFrame===dropdown.webContents.mainFrame)chooseSite(url)})
+  ipcMain.on('remove-site',(event,url)=>{
+    if(event.senderFrame!==dropdown.webContents.mainFrame||!profile||guest||!dropdown.getVisible())return
+    if(!results.some(entry=>entry.url===url)||!profile.history.includes(url))return
+    action('remove',{key:'history',url})
+    focusRegion('refresh-sites')
+  })
+  win.on('blur',dismissSites)
+  win.on('resize',()=>{dismissSites();layout()})
   win.on('minimize',lock)
   powerMonitor.on('lock-screen',lock)
   win.on('close',endSession)
-  win.on('closed',()=>{if(!rail.isDestroyed())rail.close();app.quit()})
+  win.on('closed',()=>{if(!rail.isDestroyed())rail.close();dropdown.webContents?.close();app.quit()})
   const chromeFile=path.join(__dirname,'index.html')
-  Promise.all([win.loadFile(chromeFile),rail.loadFile(chromeFile,{hash:'rail'})]).then(start)
+  Promise.all([win.loadFile(chromeFile),rail.loadFile(chromeFile,{hash:'rail'}),dropdown.webContents.loadFile(path.join(__dirname,'suggestions.html'))]).then(start)
 })

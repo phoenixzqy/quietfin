@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('browserUI',{
   listen:handler=>ipcRenderer.on('state',(_,state)=>handler(state)),
   focus:handler=>ipcRenderer.on('focus',(_,region)=>handler(region)),
   notice:handler=>ipcRenderer.on('notice',(_,message)=>handler(message)),
+  siteSelection:handler=>ipcRenderer.on('site-selection',(_,open,url,input,step)=>handler(open,url,input,step)),
   downloads:handler=>ipcRenderer.on('downloads',(_,entries)=>handler(entries))
 })
 window.addEventListener('DOMContentLoaded',()=>{

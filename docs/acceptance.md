@@ -4,6 +4,18 @@ History regression: visit two local pages, bookmark one and set a persistent tes
 
 Record build revision, OS, architecture and engine version. A successful package build is not a device pass.
 
+Suggestion removal: bookmark one of two visited pages. Filter the address list and use × on the bookmarked visit. Confirm no navigation, the query stays intact, the other visit remains, and the bookmark and open tab survive a restart. On Android, verify the remaining timestamps after removing a repeated visit.
+
+Address suggestions: visit several controlled sites and restart. Check recent hosts on focus and matches by domain, title and path while typing. Verify no requests before selection or submission. Test pointer selection, desktop arrows, Enter and Escape, Android tap and Back, and confirm clearing history, locking or switching to Guest hides personal suggestions.
+
+Desktop link routing: verify target=_blank, a targeted POST form and plain window.open use tabs in the opener’s group. Check middle-click and Cmd/Ctrl-click leave the original tab active, while Shift-click and explicit popup requests open separate windows. Verify opener messaging, noopener isolation, script-driven close, closing the opener before the child tab, and normal shutdown. No website should receive the chrome bridge.
+
+Android profile and appearance: confirm a new profile opens without a PIN, survives pause, and disables inspection on pause. Exercise all three themes, including lists and dialogs. Enable protection and check restart, app switch, wrong PIN and hint removal. Verify a previously protected installation still requires authentication. Confirm disabling protection requires the current PIN and retains the library.
+
+Android panes and apps: split two pages in each orientation, tap each pane to navigate, resize, swap, rotate, lock, unlock and close one pane. Confirm both selected tabs and sizes restore and no closed page remains visible. Install an HTTPS web app and a manifest-free site. Try a cross-origin launch URL and verify it falls back to the current site. Test home-screen launch with and without PIN protection, removal, and Guest isolation.
+
+Android controls: change the search engine and text size, verify after restart, and check that changing engines sends no search until submission. Pin and duplicate a tab, close other unpinned tabs, reopen a closed page, and verify locking clears the reopen list but preserves pins. Check the tab count and actions with TalkBack. Download a controlled file, check progress and dismiss the sheet during transfer. Verify the personal UI locks on pause and Guest cannot access settings or transfers.
+
 Desktop accessibility: test both tab layouts against the [WAI-ARIA tabs pattern](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/) and [WCAG 2.2 keyboard and focus criteria](https://www.w3.org/TR/WCAG22/#keyboard-accessible). Click a tab and type over the selected URL; check Escape restores it. Click again to place a caret. Verify F6 and Shift+F6 reach and leave each region, arrows move focus without navigating, and Enter, Space, Delete and Shift+F10 work. Check visible focus in both themes and forced colors, and check tab titles, selection and controls with a screen reader.
 
 Desktop rail and downloads: check that quick crossings do not open the rail, lingering expands it without resizing the page or split panes, and returning before collapse keeps it open. Check icons served by a different HTTPS hostname. Download a controlled large file; verify toolbar and per-file progress, pause/resume, cancellation, reveal, and history removal without deleting the file. Check lock and Guest hide personal transfers. Try an unknown-length transfer and verify indeterminate progress.

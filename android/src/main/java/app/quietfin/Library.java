@@ -73,6 +73,14 @@ final class Library {
         save();
     }
 
+    boolean unprotect(String pin) throws GeneralSecurityException {
+        if (!hasPin() || key == null || !key.equals(derive(pin))) return false;
+        key = null;
+        salt = null;
+        save();
+        return true;
+    }
+
     void close() { key = null; data = null; }
 
     void save() {
@@ -93,6 +101,8 @@ final class Library {
                 content = encode(cipher.doFinal(content.getBytes(StandardCharsets.UTF_8)));
                 edit.putBoolean("pin",true).putString("salt", encode(salt)).putString("iv", encode(cipher.getIV()));
             } catch (GeneralSecurityException error) { throw new IllegalStateException(error); }
+        } else {
+            edit.remove("pin").remove("hint").remove("salt").remove("iv");
         }
         edit.putString("library", content).apply();
     }
