@@ -2,12 +2,13 @@ const crypto = require('node:crypto')
 function web(url) {
   try { return /^https?:$/.test(new URL(url).protocol) } catch { return false }
 }
-function destination(input) {
+const engines={DuckDuckGo:'https://duckduckgo.com/?q=',Google:'https://www.google.com/search?q=',Bing:'https://www.bing.com/search?q=',Brave:'https://search.brave.com/search?q='}
+function destination(input,engine) {
   const value = input.trim()
   if (!value) return ''
   if (web(value)) return new URL(value).href
   if (/^[^\s/?#]+(?:\.[^\s/?#]+|:\d+)(?:[/?#]|$)/.test(value) && web('https://' + value)) return new URL('https://' + value).href
-  return 'https://duckduckgo.com/?q=' + encodeURIComponent(value)
+  return (Object.hasOwn(engines,engine)?engines[engine]:engines.DuckDuckGo)+encodeURIComponent(value)
 }
 function derive(password, salt = crypto.randomBytes(16).toString('hex')) {
   return {salt, key:crypto.scryptSync(password,salt,32,{N:65536,maxmem:128*1024*1024})}
@@ -25,4 +26,4 @@ function open(record,secret) {
   cipher.setAuthTag(Buffer.from(record.tag,'hex'))
   return JSON.parse(Buffer.concat([cipher.update(Buffer.from(record.body,'base64')),cipher.final()]).toString())
 }
-module.exports = {web,destination,derive,seal,open}
+module.exports = {web,destination,engines,derive,seal,open}

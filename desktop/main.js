@@ -1,15 +1,37 @@
-const {app,BrowserWindow,WebContentsView,ipcMain,session,Menu,powerMonitor,nativeImage} = require('electron')
+const {app,BrowserWindow,WebContentsView,ipcMain,session,Menu,powerMonitor,nativeImage,dialog,clipboard} = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
-const {web,destination,derive,seal,open} = require('./core')
+const {web,destination,engines,derive,seal,open} = require('./core')
+const {webApp,siteWindow,readManifest,pictureInPicture} = require('./site-tools')
 const video = fs.readFileSync(path.join(__dirname,'../shared/video.js'),'utf8')
 app.enableSandbox()
 app.commandLine.appendSwitch('disable-background-networking')
 app.commandLine.appendSwitch('disable-component-update')
 if(!app.requestSingleInstanceLock()) app.quit()
-let win, profile, secret, file, panel, guest, fullscreen=false
+let win, profile, secret, file, guest, fullscreen=false
+const internalPages={settings:'Settings',tabs:'All tabs',bookmarks:'Saved',history:'History',downloads:'Downloads',apps:'Installed web apps',export:'Export bookmarks'}
+let downloads
 const tabs=[]
+const closedTabs=[]
+const icons={}
+const separator={type:'separator'}
+const item=(icon,label,click,enabled=true)=>({icon:icons[icon],label,click,enabled})
+const shown=[null,null]
+let split=null, ratio=.5
+let sidebar,sidebarPreview=false
+const railWidth=48,sidebarWidth=224,toolbarHeight=44
+function layoutSidebar(){
+  const visible=!!profile?.vertical&&!fullscreen&&!guest
+  if(!visible)sidebarPreview=false
+  if(visible){
+    const width=profile.sidebarPinned===false&&!sidebarPreview?railWidth:sidebarWidth
+    sidebar.setBounds({x:0,y:toolbarHeight,width,height:Math.max(1,win.getContentSize()[1]-toolbarHeight)})
+  }
+  if(sidebar.getVisible()!==visible)sidebar.setVisible(visible)
+}
+const appWindows=new Map()
 const current=()=>tabs[profile.index]
+const splitModes=['side-by-side','stacked']
 const read=()=>JSON.parse(fs.readFileSync(file,'utf8'))
 function gate(){
   if(!fs.existsSync(file))return 'setup'
@@ -19,30 +41,240 @@ function gate(){
 function save(){
   if(!profile||guest) return
   profile.urls=tabs.map(tab=>tab.url)
+  profile.tabOptions=tabs.map(tab=>({internal:tab.internal,pinned:!!tab.pinned,muted:tab.view.webContents.isAudioMuted()}))
+  profile.split=split?{mode:split,ratio,groups:tabs.map(tab=>tab.group),selected:shown.map(tab=>tabs.indexOf(tab))}:null
   const retained=new Set([...profile.urls,...profile.bookmarks,...profile.history])
   for(const url of Object.keys(profile.details||{}))if(!retained.has(url))delete profile.details[url]
-  fs.writeFileSync(file+'.tmp',JSON.stringify({...JSON.parse(seal(profile,secret)),pin:true,hint:secret.hint}),{mode:0o600})
+  const record=JSON.parse(seal(profile,secret))
+  if(secret){record.pin=true;record.hint=secret.hint}
+  fs.writeFileSync(file+'.tmp',JSON.stringify(record),{mode:0o600})
   fs.renameSync(file+'.tmp',file)
 }
 function layout(){
-  if(!profile || win.isDestroyed()) return
-  const [width,height]=win.getContentSize()
-  const top=fullscreen?0:96
+  if(win.isDestroyed())return
+  layoutSidebar()
+  if(!profile)return
+  const [fullWidth,height]=win.getContentSize()
+  const left=!fullscreen&&profile.vertical?(profile.sidebarPinned===false?railWidth:sidebarWidth):0
+  const width=fullWidth-left
+  const top=fullscreen?0:profile.vertical?toolbarHeight:84
+  const horizontal=split==='side-by-side'
+  const size=horizontal?width:height-top
+  const half=Math.round((size-8)*ratio)
   for(const tab of tabs){
-    tab.view.setVisible(tab===current() && !!tab.url && !panel)
-    tab.view.setBounds({x:0,y:top,width,height:Math.max(1,height-top)})
+    tab.view.setVisible((split&&!fullscreen?shown[tab.group]===tab:tab===current()) && !!tab.url)
+    if(!split||fullscreen){tab.view.setBounds({x:left,y:top,width,height:Math.max(1,height-top)});continue}
+    const offset=tab.group?half+8:0
+    const extent=tab.group?size-offset:half
+    tab.view.setBounds(horizontal?{x:left+offset,y:top+30,width:extent,height:height-top-30}:
+      {x:left,y:top+offset+30,width,height:Math.max(1,extent-30)})
   }
 }
 function render(message=''){
   if(win.isDestroyed())return
   layout()
   if(!profile){
+    sidebar.webContents.send('state',{locked:true})
     const mode=gate()
     const hint=mode==='pin'?read().hint:null
     win.webContents.send('state',{locked:true,gate:mode,message,hint:typeof hint==='string'&&/^\d{2}$/.test(hint)?hint:null})
     return
   }
-  win.webContents.send('state',{...profile,panel,message,guest:!!guest,titles:tabs.map(tab=>tab.view.webContents.getTitle()||tab.url||'New tab'),url:current()?.url})
+  const candidate=!guest&&siteWindow(current()?.url)
+  const tabState={ids:tabs.map(tab=>tab.view.webContents.id),titles:tabs.map(tab=>internalPages[tab.internal]||tab.view.webContents.getTitle()||tab.url||'New tab'),
+    index:profile.index,split:profile.split,tabOptions:profile.tabOptions,vertical:profile.vertical,sidebarPinned:profile.sidebarPinned,theme:profile.theme}
+  sidebar.webContents.send('state',profile.vertical&&!guest?{...tabState,urls:profile.urls,tabIcons:tabs.map(tab=>profile.details?.[tab.url]?.icon)}:{locked:true})
+  win.webContents.send('state',{...profile,...tabState,panel:current()?.internal,message,guest:!!guest,protected:!!secret,engines:Object.keys(engines),
+    canInstall:!!candidate,installedName:candidate?installedApp(candidate.start)?.name:null,
+    url:current()?.url})
+}
+function activate(tab){
+  profile.index=tabs.indexOf(tab)
+  shown[tab.group]=tab
+}
+function mergeGroups(){
+  split=null;ratio=.5
+  for(const tab of tabs)tab.group=0
+  shown[0]=current();shown[1]=null
+}
+function syncGroups(){
+  for(const group of [0,1]){
+    if(!tabs.includes(shown[group])||shown[group].group!==group)shown[group]=tabs.find(tab=>tab.group===group)||null
+  }
+  if(!shown[0]||!shown[1])mergeGroups()
+}
+function byId(id){return tabs.find(tab=>tab.view.webContents.id===id)}
+function orderTabs(){
+  tabs.sort((first,second)=>first.group-second.group||Number(!!second.pinned)-Number(!!first.pinned))
+}
+function arrange(tab,target,after){
+  if(!tab||!target||tab===target)return
+  tabs.splice(tabs.indexOf(tab),1)
+  tab.group=target.group
+  tabs.splice(tabs.indexOf(target)+Number(!!after),0,tab)
+  orderTabs()
+  activate(tab);syncGroups();save();render()
+}
+function orientationItem(){
+  return item(profile.vertical?'stacked':'vertical',profile.vertical?'Use horizontal tabs':'Use vertical tabs',()=>action('vertical'))
+}
+function tabMenu(tab){
+  if(!tab)return
+  const page=tab.view.webContents, muted=page.isAudioMuted()
+  const siblings=tabs.filter(other=>other.group===tab.group)
+  const others=siblings.filter(other=>other!==tab&&!other.pinned)
+  const trailing=others.filter(other=>tabs.indexOf(other)>tabs.indexOf(tab))
+  const run=callback=>()=>{if(tabs.includes(tab))callback()}
+  const selected=(name,value)=>run(()=>{activate(tab);action(name,value)})
+  const insert=url=>run(()=>arrange(create(url,false,tab.group),tab,true))
+  const closeMany=list=>run(()=>{for(const other of list.reverse())if(tabs.includes(other))action('close',tabs.indexOf(other))})
+  Menu.buildFromTemplate([
+    item('add',profile.vertical?'New tab below':'New tab to the right',insert('')),
+    item('copy','Duplicate tab',insert(tab.url),!tab.internal),
+    item('reload','Refresh',run(()=>page.reload()),!!tab.url),separator,
+    item('vertical','Split side by side',selected('split','side-by-side')),
+    item('stacked','Split top and bottom',selected('split','stacked')),
+    ...(split?[item('move',`Move to group ${2-tab.group}`,selected('move-group')),item('merge','Merge groups',selected('merge-groups'))]:[]),
+    separator,
+    item('pin',tab.pinned?'Unpin tab':'Pin tab',run(()=>{
+      tab.pinned=!tab.pinned
+      const active=current()
+      orderTabs()
+      activate(active);save();render()
+    })),
+    item(muted?'sound':'mute',muted?'Unmute tab':'Mute tab',run(()=>{page.setAudioMuted(!muted);save();render()})),
+    item('pip','Picture-in-picture',run(()=>togglePictureInPicture(tab)),!!tab.url),
+    item('install',installedApp(tab.url)?'Open web app':'Install web app…',run(()=>{action('select',tabs.indexOf(tab));installApp(tab)}),!!siteWindow(tab.url)),separator,
+    item('close','Close tab',run(()=>action('close',tabs.indexOf(tab)))),
+    item('tabs','Close other tabs in group',closeMany(others),!!others.length),
+    item('move',profile.vertical?'Close tabs below':'Close tabs to the right',closeMany(trailing),!!trailing.length),
+    item('undo','Reopen closed tab',selected('reopen'),!!closedTabs.length),separator,orientationItem()
+  ]).popup({window:win})
+}
+function moreMenu(anchor){
+  if(!profile||guest)return
+  const [width]=win.getContentSize()
+  const x=Number.isFinite(anchor)?Math.max(0,Math.min(width-1,Math.round(anchor))):width-36
+  Menu.buildFromTemplate([
+    item('saved','Saved',()=>action('bookmarks')),item('history','History',()=>action('history')),
+    item('install','Downloads',()=>action('downloads')),item('tabs','All tabs',()=>action('tabs')),item('apps','Installed web apps',()=>action('apps')),
+    separator,orientationItem(),item('settings','Settings',()=>action('settings')),
+    item('guest','Browse as guest',()=>action('guest'))
+  ]).popup({window:win,x,y:profile.vertical?43:82})
+}
+function pageMenu(tab,params){
+  if(!profile||!tabs.includes(tab)||!tab.view.getVisible())return
+  if(tab!==current()){activate(tab);save();render()}
+  const page=tab.view.webContents, nav=page.navigationHistory
+  const {linkURL,srcURL,mediaType,editFlags={},isEditable,selectionText}=params
+  const entries=[]
+  function group(...rows){
+    if(entries.length)entries.push(separator)
+    entries.push(...rows)
+  }
+  if(web(linkURL))group(item('tabs','Open link in new tab',()=>action('new',linkURL)),
+    item('link','Copy link address',()=>clipboard.writeText(linkURL)))
+  if(mediaType==='image')group(item('image','Copy image',()=>page.copyImageAt(params.x,params.y)),
+    ...(web(srcURL)?[item('tabs','Open image in new tab',()=>action('new',srcURL)),item('install','Save image as…',()=>page.downloadURL(srcURL))]:[]))
+  if(isEditable)group(...['undo','cut','copy','paste','selectAll'].map((command,index)=>
+    item(['undo','cut','copy','paste','select'][index],['Undo','Cut','Copy','Paste','Select all'][index],()=>page[command](),!!editFlags['can'+command[0].toUpperCase()+command.slice(1)])))
+  else if(selectionText)group(item('copy','Copy',()=>page.copy()))
+  group(item('back','Back',()=>nav.goBack(),nav.canGoBack()),item('move','Forward',()=>nav.goForward(),nav.canGoForward()),item('reload','Refresh',()=>page.reload()))
+  group(item('saved',profile.bookmarks.includes(tab.url)?'Remove bookmark':'Bookmark page',()=>action('star')),
+    item('link','Copy page address',()=>clipboard.writeText(tab.url)),
+    item('save','Save page as…',async()=>{
+      const url=page.getURL()
+      const result=await dialog.showSaveDialog(win,{defaultPath:'Page.html',filters:[{name:'HTML only',extensions:['html']}]})
+      if(!result.canceled&&inspectableTab()===tab&&page.getURL()===url){
+        try{await page.savePage(result.filePath,'HTMLOnly')}catch{notice('Could not save this page.')}
+      }
+    }),item('print','Print…',()=>page.print()),
+    item('screenshot','Copy visible page as image',async()=>{
+      try{const image=await page.capturePage();if(tabs.includes(tab))clipboard.writeImage(image)}catch{notice('Could not capture this page.')}
+    }))
+  group(item('pip','Picture-in-picture',()=>togglePictureInPicture(tab)),item('install',installedApp(tab.url)?'Open web app':'Install web app…',()=>installApp(tab),!!siteWindow(tab.url)))
+  group(item('inspect','Inspect element',()=>{page.openDevTools({mode:'right'});page.inspectElement(params.x,params.y)}))
+  for(const row of entries){
+    if(!row.click)continue
+    const callback=row.click
+    row.click=()=>{if(inspectableTab()===tab)callback()}
+  }
+  Menu.buildFromTemplate(entries).popup({window:win})
+}
+function notice(message){
+  if(profile&&!win.isDestroyed())win.webContents.send('notice',message)
+}
+function installedApp(url){
+  const candidate=siteWindow(url)
+  if(!candidate)return
+  const page=new URL(candidate.start)
+  return profile.apps?.filter(entry=>entry.fallback?entry.start===page.href:
+    new URL(entry.start).origin===page.origin&&page.pathname.startsWith(entry.scope))
+    .sort((first,second)=>second.scope.length-first.scope.length)[0]
+}
+async function installApp(tab){
+  const owner=profile, page=tab?.view.webContents
+  if(!page)return
+  const url=page.getURL()
+  const fallback=siteWindow(url)
+  if(!fallback)return notice('Open a secure HTTPS page before installing a web app.')
+  const installed=installedApp(url)
+  if(installed)return launchApp(installed)
+  if(tab.installing)return
+  tab.installing=true
+  const stillCurrent=()=>profile===owner&&!guest&&current()===tab&&!page.isDestroyed()&&page.getURL()===url
+  try{
+    const manifest=await page.executeJavaScriptInIsolatedWorld(1003,[{code:`(${readManifest})()`}]).catch(()=>null)
+    if(!stillCurrent())return
+    const descriptor=webApp(url,manifest)||fallback
+    const existing=profile.apps?.find(entry=>entry.id===descriptor.id)
+    if(existing)return launchApp(existing)
+    if(descriptor===fallback)descriptor.fallback=true
+    const explanation=descriptor===fallback?'No usable app manifest. This site will open in a separate Quietfin window without URL query parameters or fragments.':'This adds a web app inside Quietfin, not to your operating system.'
+    const {response}=await dialog.showMessageBox(win,{type:'question',message:`Install ${descriptor.name}?`,
+      detail:`Source: ${new URL(descriptor.start).origin}\n${explanation}`,
+      buttons:['Cancel','Install'],defaultId:0,cancelId:0})
+    if(response!==1||!stillCurrent())return
+    profile.apps=[...(profile.apps||[]).filter(item=>item.id!==descriptor.id),descriptor]
+    save();render()
+    page.executeJavaScript(`window.dispatchEvent(new Event('appinstalled'))`).catch(()=>{})
+    launchApp(descriptor)
+  }catch{if(stillCurrent())notice('Could not install or open this web app. Check Installed web apps.')}
+  finally{tab.installing=false}
+}
+function launchApp(entry){
+  if(!entry||!web(entry.start))return
+  const existing=appWindows.get(entry.id)
+  if(existing&&!existing.isDestroyed()){existing.show();existing.focus();return}
+  const origin=new URL(entry.start).origin
+  const inScope=url=>web(url)&&new URL(url).origin===origin&&new URL(url).pathname.startsWith(entry.scope)
+  const window=new BrowserWindow({width:1000,height:740,title:`Quietfin Web App — ${origin}`,autoHideMenuBar:true,
+    webPreferences:{partition:'persist:sites',sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true}})
+  window.removeMenu()
+  appWindows.set(entry.id,window)
+  window.on('closed',()=>appWindows.delete(entry.id))
+  window.on('page-title-updated',event=>event.preventDefault())
+  window.webContents.setWindowOpenHandler(({url})=>{
+    if(web(url))action('new',url)
+    return {action:'deny'}
+  })
+  window.webContents.on('will-navigate',(event,url)=>{
+    if(inScope(url))return
+    event.preventDefault()
+    if(web(url))action('new',url)
+  })
+  window.webContents.on('will-redirect',(event,url)=>{
+    if(!inScope(url))event.preventDefault()
+  })
+  window.loadURL(entry.start).catch(()=>notice('The installed web app could not load.'))
+}
+async function togglePictureInPicture(tab){
+  const owner=profile, page=tab?.view.webContents
+  if(!page)return
+  try{
+    const message=await page.executeJavaScriptInIsolatedWorld(1003,[{code:`(${pictureInPicture})()`}],true)
+    if(profile===owner&&message)notice(message)
+  }catch{if(profile===owner)notice('Picture-in-picture is not available on this page.')}
 }
 function navigate(tab,url){
   if(!web(url))return
@@ -51,16 +283,43 @@ function navigate(tab,url){
     if(profile && tab===current() && error.code!=='ERR_ABORTED')render('Page could not load. Check the address or connection.')
   })
 }
-function create(url='',restoring=false){
+function preparePopup(popup,tab){
+  if(!profile||guest||!tabs.includes(tab)){popup.destroy();return}
+  tab.popups.add(popup)
+  popup.on('closed',()=>tab.popups.delete(popup))
+  const page=popup.webContents
+  page.setWindowOpenHandler(()=>({action:'deny'}))
+  for(const event of ['will-navigate','will-redirect'])page.on(event,(event,url)=>{
+    if(url!=='about:blank'&&!web(url))event.preventDefault()
+  })
+  popup.on('page-title-updated',event=>event.preventDefault())
+  page.on('did-navigate',(_,url)=>popup.setTitle(web(url)?new URL(url).origin:'Quietfin — site popup'))
+}
+function create(url='',restoring=false,group=0){
   const view=new WebContentsView({webPreferences:{partition:guest?.partition||'persist:sites',sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,devTools:!guest}})
-  const tab={view,url,restoring:restoring&&!!url}
+  const tab={view,url,group,restoring:restoring&&!!url,popups:new Set()}
   tabs.push(tab)
-  win.contentView.addChildView(view)
+  win.contentView.addChildView(view,win.contentView.children.indexOf(sidebar))
   view.setVisible(false)
   const page=view.webContents
+  page.on('focus',()=>{
+    if(!profile||!split||fullscreen||shown[tab.group]!==tab||tab===current())return
+    activate(tab);save();render()
+  })
   page.setWindowOpenHandler(({url})=>{
-    if(profile && tab===current() && web(url))action(guest?'go':'new',url)
-    return {action:'deny'}
+    if(!profile||tab!==current()||tab.internal)return {action:'deny'}
+    if(guest){
+      if(web(url))action('go',url)
+      return {action:'deny'}
+    }
+    if(url!=='about:blank'&&!web(url))return {action:'deny'}
+    return {action:'allow',overrideBrowserWindowOptions:{
+      webPreferences:{partition:'persist:sites',sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true}
+    },createWindow:({webContents})=>{
+      const popup=new BrowserWindow({webContents,parent:win,width:800,height:700,title:'Quietfin — site popup',fullscreenable:false})
+      preparePopup(popup,tab)
+      return webContents
+    }}
   })
   for(const event of ['will-navigate','will-redirect'])page.on(event,(event,url)=>{if(!web(url))event.preventDefault()})
   function visited(event,url,main=true){
@@ -87,61 +346,122 @@ function create(url='',restoring=false){
     if(guest||!tabs.includes(tab))return
     const url=page.getURL()
     if(!web(url))return
-    const icon=icons.find(item=>web(item)&&new URL(item).origin===new URL(url).origin)
-    if(!icon)return
-    try{
-      const encoded=await page.executeJavaScriptInIsolatedWorld(1002,[{code:`(async()=>{
-        const response=await fetch(${JSON.stringify(icon)},{mode:'same-origin',redirect:'error',cache:'force-cache',referrerPolicy:'no-referrer'})
-        if(!response.ok||!response.headers.get('content-type')?.startsWith('image/'))return
-        const blob=await response.blob();if(blob.size>262144)return
-        const bitmap=await createImageBitmap(blob,{resizeWidth:24,resizeHeight:24})
-        const canvas=document.createElement('canvas');canvas.width=canvas.height=24
-        canvas.getContext('2d').drawImage(bitmap,0,0);return canvas.toDataURL()
-      })()`}])
-      if(!encoded)return
-      const image=nativeImage.createFromDataURL(encoded)
-      if(!image.isEmpty())metadata(url,{icon:image.resize({width:24,height:24}).toDataURL()})
-    }catch{return}
+    const origin=new URL(url).origin
+    for(const icon of [...new Set([...icons,origin+'/favicon.ico'])].slice(0,4)){
+      if(!web(icon))continue
+      const source=new URL(icon)
+      if(source.username||source.password||source.origin!==origin&&(source.protocol!=='https:'||source.port))continue
+      if(tab.url!==url||page.isDestroyed())return
+      try{
+        const response=await page.session.fetch(icon,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(5000)})
+        const type=response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+        if(!response.ok||!response.body||!/^image\/(x-icon|vnd\.microsoft\.icon|ico|png|webp|jpeg|gif|svg\+xml)$/.test(type))continue
+        const chunks=[]
+        let size=0
+        for await(const chunk of response.body){
+          size+=chunk.length
+          if(size>262144)break
+          chunks.push(chunk)
+        }
+        if(!size||size>262144)continue
+        if(tab.url!==url||page.isDestroyed())return
+        const data=Buffer.concat(chunks).toString('base64')
+        const encoded=await page.executeJavaScriptInIsolatedWorld(1002,[{code:`(async()=>{
+          const bytes=Uint8Array.from(atob('${data}'),char=>char.charCodeAt(0))
+          const image=new Image(),src=URL.createObjectURL(new Blob([bytes],{type:'${type}'}))
+          try{
+            image.src=src;await image.decode()
+            const canvas=document.createElement('canvas');canvas.width=canvas.height=32
+            canvas.getContext('2d').drawImage(image,0,0,32,32);return canvas.toDataURL()
+          }finally{URL.revokeObjectURL(src)}
+        })()`}])
+        if(encoded?.startsWith('data:image/png;base64,')){metadata(url,{icon:encoded});return}
+      }catch{continue}
+    }
   })
   page.on('enter-html-full-screen',()=>{
     if(profile && current()===tab){fullscreen=true;layout();page.executeJavaScriptInIsolatedWorld(1001,[{code:video}]).catch(()=>{})}
   })
   page.on('leave-html-full-screen',()=>{fullscreen=false;layout()})
-  if(!guest)page.on('context-menu',(_,params)=>{
-    if(inspectableTab()!==tab)return
-    Menu.buildFromTemplate([{label:'Inspect element',click:()=>{
-      if(inspectableTab()===tab){
-        page.openDevTools({mode:'right'})
-        page.inspectElement(params.x,params.y)
-      }
-    }}]).popup({window:win})
-  })
+  if(!guest)page.on('context-menu',(_,params)=>pageMenu(tab,params))
   page.on('before-input-event',shortcut)
   if(url)navigate(tab,url)
+  return tab
 }
 function dispose(tab){
+  for(const popup of tab.popups)popup.destroy()
   win.contentView.removeChildView(tab.view)
   tab.view.webContents.close()
 }
-function lock(){
+function endSession(){
   if(!profile)return
-  save();secret?.key.fill(0);secret=profile=panel=null
+  save();secret?.key.fill(0);secret=profile=null
+  downloads.publish()
   fullscreen=false;win.setFullScreen(false)
   tabs.splice(0).forEach(dispose)
+  for(const window of appWindows.values())window.destroy()
+  shown.fill(null);split=null;ratio=.5;sidebarPreview=false
+  closedTabs.length=0
   if(guest){guest.sites.clearStorageData();guest.sites.closeAllConnections();guest=null}
-  render()
+}
+function lock(){
+  if(!secret&&!guest)return
+  endSession();start()
+}
+function start(){
+  if(gate()==='setup')restore({})
+  else render()
 }
 function restore({pin,previous,confirm,allowHint}){
   const mode=gate()
-  if(!/^\d{6,12}$/.test(pin)||(mode!=='pin'&&pin!==confirm))return render(mode==='pin'?'Incorrect PIN.':'Use 6–12 matching digits.')
+  if(mode!=='setup'&&(!/^\d{6,12}$/.test(pin)||(mode!=='pin'&&pin!==confirm)))return render(mode==='pin'?'Incorrect PIN.':'Use 6–12 matching digits.')
   const record=fs.existsSync(file)?read():{data:{index:0,urls:[''],bookmarks:[],history:[]}}
   const key=record.salt?derive(mode==='migrate'?previous:pin,record.salt):null
   try{profile=open(record,key)}catch{return render('Incorrect PIN or previous password.')}
-  secret=mode==='pin'?key:derive(pin)
-  if(allowHint===true)secret.hint=pin[0]+pin.at(-1)
-  profile.urls.forEach(url=>create(url,true));save();render()
+  secret=mode==='migrate'?derive(pin):key
+  if(secret&&allowHint===true)secret.hint=pin[0]+pin.at(-1)
+  const saved=profile.split
+  split=splitModes.includes(saved?.mode)?saved.mode:null
+  ratio=Number.isFinite(saved?.ratio)?Math.max(.2,Math.min(.8,saved.ratio)):.5
+  const urls=profile.urls.length?profile.urls:['']
+  const restored=[]
+  const isInternal=index=>!urls[index]&&Object.hasOwn(internalPages,profile.tabOptions?.[index]?.internal)
+  const keep=isInternal(profile.index)?profile.index:urls.findIndex((_,index)=>isInternal(index))
+  urls.forEach((url,index)=>{
+    if(isInternal(index)&&index!==keep)return
+    const tab=create(url,true,split&&saved.groups?.[index]===1?1:0)
+    restored[index]=tab
+    const internal=profile.tabOptions?.[index]?.internal
+    if(!url&&Object.hasOwn(internalPages,internal))tab.internal=internal
+    tab.pinned=!!profile.tabOptions?.[index]?.pinned
+    tab.view.webContents.setAudioMuted(!!profile.tabOptions?.[index]?.muted)
+  })
+  if(split){
+    shown[0]=restored[saved.selected?.[0]];shown[1]=restored[saved.selected?.[1]]
+  }
+  activate(restored[profile.index]||tabs[0]);syncGroups();save();downloads.publish();render()
+}
+function setProtection({pin,confirm,enable}){
+  if(current().internal!=='settings'||enable===!!secret)return
+  if(enable){
+    if(!/^\d{6,12}$/.test(pin)||pin!==confirm)return render('Enter two matching PINs of 6–12 digits.')
+  }else{
+    const candidate=derive(pin,secret.salt)
+    const matches=candidate.key.equals(secret.key)
+    candidate.key.fill(0)
+    if(!matches)return render('Incorrect PIN. Protection is still on.')
+  }
+  const old=secret
+  secret=enable?derive(pin):null
+  try{save()}catch{
+    secret?.key.fill(0);secret=old
+    return render('Could not save the change. Protection is unchanged.')
+  }
+  old?.key.fill(0)
+  render(enable?'PIN protection is on.':'PIN protection is off.')
 }
 function action(name,value){
+  if(name==='guest'&&profile&&!guest)endSession()
   if(!profile){
     if(name==='unlock')restore(value)
     if(name==='guest'){
@@ -156,20 +476,84 @@ function action(name,value){
   }
   if(guest&&!['go','lock','back','next','reload'].includes(name))return
   const tab=current(),page=tab.view.webContents,nav=page.navigationHistory
-  const previousPanel=panel
-  panel=null
+  if(Object.hasOwn(internalPages,name)){
+    const target=tabs.find(entry=>entry.internal)||create('',false,tab.group)
+    target.internal=name
+    activate(target);save();render();return
+  }
+  if(name==='protection')return setProtection(value)
+  if(name==='download-control'&&tab.internal==='downloads')return downloads.command(value)
+  if(name==='preference'&&tab.internal==='settings'){
+    if(value.key==='engine'&&Object.hasOwn(engines,value.choice))profile.engine=value.choice
+    if(value.key==='theme'&&['System','Light','Dark'].includes(value.choice))profile.theme=value.choice
+    save();render();return
+  }
+  if(name==='tab-menu')return tabMenu(byId(value))
+  if(name==='activate-tab'){
+    const target=byId(value)
+    if(!target)return
+    action('select',tabs.indexOf(target))
+    return focusRegion('address')
+  }
+  if(name==='focus-region')return focusRegion(value)
+  if(name==='close-id'){
+    const target=byId(value)
+    if(target)action('close',tabs.indexOf(target))
+    return
+  }
+  if(name==='install-app')return installApp(inspectableTab())
+  if(name==='arrange')return arrange(byId(value?.source),byId(value?.target),value?.after)
+  if(name==='more')return moreMenu(value)
+  if(name==='sidebar-preview'){
+    if(profile.vertical&&profile.sidebarPinned===false&&!fullscreen){sidebarPreview=value===true;layoutSidebar()}
+    return
+  }
+  if(name==='split-resize'||name==='split-resize-end'){
+    if(split&&!fullscreen&&Number.isFinite(value)){
+      ratio=Math.max(.2,Math.min(.8,value));layout()
+      if(name==='split-resize-end'){save();render()}
+    }
+    return
+  }
+  if(name==='launch-app')return launchApp(profile.apps?.find(entry=>entry.id===value))
+  if(name==='remove-app'){
+    appWindows.get(value)?.destroy()
+    profile.apps=(profile.apps||[]).filter(entry=>entry.id!==value);save();render();return
+  }
   switch(name){
-    case 'new':create(value||'');profile.index=tabs.length-1;break
+    case 'vertical':profile.vertical=!profile.vertical;sidebarPreview=false;break
+    case 'sidebar-pin':profile.sidebarPinned=profile.sidebarPinned===false;sidebarPreview=false;break
+    case 'reopen':if(closedTabs.length)activate(create(closedTabs.pop(),false,tab.group));break
+    case 'new':activate(create(value||'',false,tab.group));break
     case 'close':{
       const target=value??profile.index
-      if(!tabs[target])return
-      dispose(tabs.splice(target,1)[0]);if(!tabs.length)create()
-      profile.index=Math.min(profile.index-Number(target<profile.index),tabs.length-1)
-      if(previousPanel==='tabs')panel='tabs'
+      if(!Number.isInteger(target)||!tabs[target])return
+      const closing=tabs.splice(target,1)[0]
+      if(closing.url){closedTabs.push(closing.url);if(closedTabs.length>20)closedTabs.shift()}
+      if(!tabs.length)create()
+      activate(closing!==tab?tab:tabs.slice(target).find(item=>item.group===closing.group)||
+        tabs.slice(0,target).findLast(item=>item.group===closing.group)||shown[1-closing.group]||tabs[0])
+      syncGroups();dispose(closing)
       break
     }
-    case 'select':if(tabs[value])profile.index=value;break
-    case 'go':tab.restoring=false;navigate(tab,destination(value));break
+    case 'select':if(Number.isInteger(value)&&tabs[value])activate(tabs[value]);break
+    case 'split':{
+      if(!splitModes.includes(value))return
+      if(!split){
+        if(tabs.length===1)activate(create('',false,1))
+        else{tab.group=1;activate(tab)}
+      }
+      split=value;syncGroups();break
+    }
+    case 'move-group':if(split){tab.group=1-tab.group;orderTabs();activate(tab);syncGroups()}break
+    case 'merge-groups':orderTabs();activate(tab);mergeGroups();orderTabs();activate(tab);break
+    case 'go':{
+      const url=destination(value,profile.engine)
+      if(!url)return
+      if(tab.internal)activate(create(url,false,tab.group))
+      else{tab.restoring=false;navigate(tab,url)}
+      break
+    }
     case 'back':if(nav.canGoBack())nav.goBack();break
     case 'next':if(nav.canGoForward())nav.goForward();break
     case 'reload':if(tab.url)page.reload();break
@@ -181,34 +565,66 @@ function action(name,value){
         }else profile.bookmarks.unshift(tab.url)
       }
       break
-    case 'bookmarks':case 'history':case 'export':case 'tabs':panel=name;break
     case 'rename':
       if(profile.bookmarks.includes(value.url)){
         profile.details??={};profile.details[value.url]={...profile.details[value.url],label:value.label.trim().slice(0,160)}
       }
-      panel='bookmarks';break
+      break
     case 'remove':{
       const key=value.key==='history'?'history':'bookmarks'
-      profile[key]=profile[key].filter(url=>url!==value.url);panel=key
+      profile[key]=profile[key].filter(url=>url!==value.url)
       if(key==='history'&&profile.details?.[value.url])delete profile.details[value.url].visited
       if(key==='bookmarks'&&profile.details?.[value.url])delete profile.details[value.url].label
       break
     }
     case 'clear':
-      if(previousPanel!=='history'){panel=previousPanel;return}
+      if(tab.internal!=='history')return
+      closedTabs.length=0
       profile.history=[]
       for(const entry of Object.values(profile.details||{}))delete entry.visited
-      panel='history';break
+      break
     case 'lock':return lock()
   }
   save();render()
+  if(name==='new'&&!current().url)focusRegion('address')
+}
+function focusRegion(region){
+  if(!profile||fullscreen)return
+  if(region==='page'&&current().url){current().view.webContents.focus();return}
+  if(region==='tabs'&&guest)region='address'
+  const target=region==='tabs'&&profile.vertical?sidebar.webContents:win.webContents
+  target.focus();target.send('focus',region)
 }
 function inspectableTab(){
-  if(!profile||guest||panel)return
+  if(!profile||guest)return
   const tab=current()
   if(tab?.url)return tab
 }
 function shortcut(event,input){
+  if(profile&&input.type==='keyDown'&&!fullscreen){
+    if(input.key==='F6'&&!input.alt&&!input.control&&!input.meta){
+      event.preventDefault()
+      if(this===win.webContents)win.webContents.send('focus',input.shift?'previous':'next')
+      else if(this===sidebar.webContents)focusRegion(input.shift?'page':'address')
+      else focusRegion(input.shift?'address':guest?'address':'tabs')
+      return
+    }
+    if(input.alt&&!input.control&&!input.meta&&input.key.toLowerCase()==='d'){
+      event.preventDefault();focusRegion('address');return
+    }
+    if(!guest&&!input.alt&&(input.control||input.meta)){
+      const cycle=input.control&&input.key==='Tab'
+      const digit=!input.shift&&/^[1-9]$/.test(input.key)
+      if(cycle||digit){
+        event.preventDefault()
+        const ordered=split?[...tabs.filter(tab=>!tab.group),...tabs.filter(tab=>tab.group)]:tabs
+        const offset=input.shift?-1:1
+        const index=cycle?(ordered.indexOf(current())+offset+tabs.length)%tabs.length:input.key==='9'?tabs.length-1:Number(input.key)-1
+        if(ordered[index]){action('select',tabs.indexOf(ordered[index]));focusRegion(current().url?'page':current().internal?'page':'address')}
+        return
+      }
+    }
+  }
   if(input.type==='keyDown'&&((input.key==='F12'&&!input.control&&!input.meta&&!input.alt&&!input.shift)||
     (input.key.toLowerCase()==='i'&&(process.platform==='darwin'?input.meta&&input.alt:input.control&&input.shift)))){
     const tab=inspectableTab()
@@ -222,10 +638,10 @@ function shortcut(event,input){
   }
   if(guest&&(input.control||input.meta)&&['s','p','d'].includes(input.key.toLowerCase())){event.preventDefault();return}
   if(!profile||input.type!=='keyDown'||!(input.control||input.meta))return
-  const name={l:'focus',t:'new',w:'close',r:'reload',d:'star',h:'history'}[input.key.toLowerCase()]
+  const name={l:'focus',t:input.shift?'reopen':'new',w:'close',r:'reload',d:'star',h:'history',j:'downloads',',':'settings'}[input.key.toLowerCase()]
   if(!name)return
   event.preventDefault()
-  if(name==='focus'){win.webContents.focus();win.webContents.send('focus')}else action(name)
+  if(name==='focus')focusRegion('address');else action(name)
 }
 app.whenReady().then(()=>{
   file=path.join(app.getPath('userData'),'library.json')
@@ -233,16 +649,38 @@ app.whenReady().then(()=>{
   sites.setPermissionRequestHandler((page,permission,callback)=>callback(permission==='fullscreen'))
   sites.setPermissionCheckHandler((page,permission)=>permission==='fullscreen')
   Menu.setApplicationMenu(process.platform==='darwin'?Menu.buildFromTemplate([{role:'appMenu'},{role:'editMenu'}]):null)
-  win=new BrowserWindow({width:1180,height:820,minWidth:740,minHeight:400,title:'Quietfin',icon:path.join(__dirname,'../assets/fin.png'),webPreferences:{preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true,devTools:false}})
+  win=new BrowserWindow({width:1180,height:820,minWidth:740,minHeight:400,title:'Quietfin',icon:path.join(__dirname,'../assets/fin.png'),
+    ...(process.platform==='darwin'?{titleBarStyle:'hiddenInset',trafficLightPosition:{x:14,y:14}}:{}),
+    webPreferences:{preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true,devTools:false}})
+  downloads=require('./downloads')(sites,win,()=>guest?null:profile,save,notice)
+  ipcMain.on('menu-icons',(event,images)=>{
+    if(event.senderFrame!==win.webContents.mainFrame)return
+    for(const [name,url] of Object.entries(images)){
+      const icon=nativeImage.createFromDataURL(url).resize({width:16,height:16})
+      if(process.platform==='darwin')icon.setTemplateImage(true)
+      icons[name]=icon
+    }
+  })
   win.webContents.on('will-navigate',event=>event.preventDefault())
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   win.webContents.on('before-input-event',shortcut)
-  ipcMain.on('action',(event,...args)=>{if(event.senderFrame===win.webContents.mainFrame)action(...args)})
+  sidebar=new WebContentsView({webPreferences:{preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true,nodeIntegration:false,devTools:false}})
+  sidebar.setVisible(false)
+  win.contentView.addChildView(sidebar)
+  const rail=sidebar.webContents
+  rail.on('will-navigate',event=>event.preventDefault())
+  rail.setWindowOpenHandler(()=>({action:'deny'}))
+  rail.on('before-input-event',shortcut)
+  const railActions=new Set(['sidebar-preview','sidebar-pin','tabs','new','activate-tab','close-id','tab-menu','arrange','focus-region'])
+  ipcMain.on('action',(event,name,value)=>{
+    if(event.senderFrame===win.webContents.mainFrame)action(name,value)
+    else if(event.senderFrame===rail.mainFrame&&profile?.vertical&&!guest&&railActions.has(name))action(name,value)
+  })
   win.on('resize',layout)
-  win.on('blur',lock)
   win.on('minimize',lock)
   powerMonitor.on('lock-screen',lock)
-  win.on('close',lock)
-  win.on('closed',()=>app.quit())
-  win.loadFile(path.join(__dirname,'index.html')).then(()=>render())
+  win.on('close',endSession)
+  win.on('closed',()=>{if(!rail.isDestroyed())rail.close();app.quit()})
+  const chromeFile=path.join(__dirname,'index.html')
+  Promise.all([win.loadFile(chromeFile),rail.loadFile(chromeFile,{hash:'rail'})]).then(start)
 })
