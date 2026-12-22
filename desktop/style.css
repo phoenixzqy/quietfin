@@ -131,7 +131,7 @@ main:focus-visible{outline-offset:-2px}
 .favicon{display:grid;place-items:center;width:38px;height:38px;flex-shrink:0;border-radius:12px;background:#def5ef;color:#135448;font-weight:650}
 .favicon img{width:23px;height:23px}.tab .favicon,.tab img{width:17px;height:17px;border-radius:5px;font-size:11px}
 small,time,h3{color:#597476;font-size:13px;font-weight:450}time{font-variant-numeric:tabular-nums}h3{font-weight:600;margin:24px 0 12px}
-#items form{max-width:440px;display:grid;gap:12px}#items form input{padding:16px}
+.gate #items form{max-width:440px;display:grid;gap:12px}.gate #items form input{padding:16px}
 .gate main{max-width:420px;margin:clamp(24px,8vh,80px) auto;background:white;border-radius:28px;padding:34px;box-shadow:0 12px 60px #092d3910}
 .gate #items>button{width:100%;padding:12px;margin-top:8px;text-align:center;font-weight:550}
 .gate #items>button:hover{background:#e1f5ee}
@@ -171,8 +171,7 @@ main.internal{width:min(740px,90%);margin:32px auto}
 .pane main button{border-radius:9px;padding:8px 12px}
 .pane main .tools{flex-wrap:wrap}
 .pane main .tools input{min-width:120px}
-.quick-links,.preference{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.preference,.quick-links button{background:var(--card);border:1px solid var(--line);border-radius:15px;padding:16px 20px}
+.preference{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:15px;padding:16px 20px}
 .preference{justify-content:space-between;margin-bottom:8px}
 .preference>div{flex:1;min-width:140px}
 .preference p{margin:6px 0 0;line-height:1.5}
@@ -181,7 +180,7 @@ main.internal{width:min(740px,90%);margin:32px auto}
 #location #install-app{background:none;padding:5px;height:28px;width:30px;color:inherit}
 #location #install-app:hover{background:#7397a333}
 #install-app[hidden],#install-app.open .download,#install-app:not(.open) .launch{display:none}
-.preference button,.quick-links button{color:var(--brand);font-weight:600}
+.preference button{color:var(--brand);font-weight:600}
 .settings h2{font-size:15px;margin:26px 0 10px}
 #protection input{margin-top:10px;padding:12px;border:1px solid var(--line);background:var(--page)}
 #protection footer button[type=button]{background:none;color:var(--ink)}
@@ -190,6 +189,27 @@ main.internal{width:min(740px,90%);margin:32px auto}
 .dark main input{background:var(--page);color:var(--ink);border-color:var(--line)}
 .dark #items>button,.dark .pin-hint{color:var(--brand)}
 .guest [data-action=downloads]{display:none}
+body>main.start{position:fixed;inset:var(--top) 0 0 var(--side);width:auto;margin:0}
+main.start>:not(#items){display:none}
+.pane main.start{padding:0;position:relative}
+.start-page{position:absolute;inset:0;background:center/cover #092d39;color:white;display:flex;flex-direction:column;overflow:auto;container-type:inline-size}
+.start-center{width:min(680px,90%);margin:auto;text-align:center;padding:34px 0}
+.wordmark{font-size:clamp(34px,8cqw,72px);font-weight:650;letter-spacing:-.055em;text-shadow:0 2px 24px #00152166;margin-bottom:26px}
+.start-search{display:flex;align-items:center;padding:5px 6px 5px 14px;background:white;border-radius:40px;box-shadow:0 6px 32px #00101f44}
+.start-search:focus-within{outline:3px solid #69e5c6;outline-offset:3px}
+main.start .start-search input{background:white;color:#102e38;outline:none;font-size:16px}
+main.start .start-search button{background:#09675e;color:white;border-radius:50%;width:42px;height:42px;padding:0;font-size:22px}
+.frequent{display:flex;flex-wrap:wrap;justify-content:center;margin:22px auto 0;gap:6px}
+main.start .frequent button{display:grid;justify-items:center;gap:9px;width:78px;padding:10px 2px;text-shadow:0 1px 5px #000;font-size:12px}
+.frequent .caption{max-width:100%}
+.frequent .favicon{background:#fffffff2;text-shadow:none;width:44px;height:44px;border-radius:50%}
+.frequent button:hover,.start-footer button:hover,.wallpapers summary:hover{background:#ffffff30}
+.start-footer{display:flex;flex-wrap:wrap;gap:6px;margin:14px;font-size:13px}
+.wallpapers{margin-left:auto;position:relative}
+.start-footer button,.wallpapers summary{background:#04142288;padding:9px 14px;border-radius:24px;cursor:pointer;list-style:none}
+.gallery{position:absolute;bottom:44px;right:0;width:min(390px,85cqw);display:grid;grid-template-columns:repeat(5,1fr);gap:6px;padding:12px;background:#10212af5;border-radius:18px}
+.gallery button{background:center/cover;aspect-ratio:1.25;padding:0;border-radius:8px}
+.gallery button[aria-pressed=true]{outline:3px solid #60e6c5}
 [data-action=downloads]{position:relative}
 [data-action=downloads] progress{position:absolute;bottom:1px;left:3px;width:28px;height:4px}
 progress{accent-color:var(--brand)}

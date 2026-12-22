@@ -1,5 +1,7 @@
 # Release gates
 
+New tab: choose a search engine, open a new tab and compare its search destination with the address bar. Visit several pages on the same host and check the shortcut opens the most recent page. Try changing wallpapers and restarting. Confirm clearing history removes shortcuts and Guest displays no personal sites. Check both desktop tab orientations and Android portrait and landscape.
+
 History regression: visit two local pages, bookmark one and set a persistent test cookie. Filter history, cancel clearing and verify both entries remain. Confirm clearing and check the profile stays unlocked, the filter resets, and the bookmark, tabs and cookie survive. Lock, unlock and restart: restored tabs must not reappear in history. Navigate again and verify a new visit. With confirmation open, minimize on desktop or switch away on Android: verify the app locks and discards the pending confirmation.
 
 Record build revision, OS, architecture and engine version. A successful package build is not a device pass.

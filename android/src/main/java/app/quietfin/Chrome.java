@@ -47,7 +47,6 @@ final class Chrome {
         row.addView(control,new LinearLayout.LayoutParams(0,dp(52),1));
     }
 
-    private Library library;
     View siteIcon(Library data, String url,String host) {
         if(url.isEmpty()){
             ImageView logo=new ImageView(context);logo.setImageResource(R.drawable.fin);return logo;
@@ -60,46 +59,51 @@ final class Chrome {
         TextView icon=text(host.isEmpty()?"Q":host.substring(0,1).toUpperCase(java.util.Locale.ROOT),16,INK);
         icon.setBackground(shape(0xffd5f6eb,14)); icon.setGravity(Gravity.CENTER); return icon;
     }
-    private void section(LinearLayout column, String title, JSONArray urls, Runnable showAll, Consumer<String> open) {
-        LinearLayout header = new LinearLayout(context);
-        header.addView(text(title,18,foreground()),new LinearLayout.LayoutParams(0,dp(56),1));
-        TextView more = action("View all",title,showAll); more.setTextColor(dark?MINT:0xff087865); more.setTextSize(14);
-        header.addView(more,dp(76),dp(56)); column.addView(header);
-        LinearLayout card = new LinearLayout(context); card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(shape(card(),22)); card.setPadding(dp(16),dp(6),dp(16),dp(6));
-        if (urls.length()==0) card.addView(text(title.equals("Bookmarks")?"Save pages with ☆ in the menu.":"Visited pages will appear here.",14,secondary()),-1,dp(60));
-        for(int index=urls.length()-1;index>=Math.max(0,urls.length()-3);index--) {
-            String url = urls.optString(index), host = Uri.parse(url).getHost();
-            if (host==null || host.isEmpty()) continue;
-            LinearLayout row = new LinearLayout(context); row.setGravity(Gravity.CENTER_VERTICAL);
-            row.addView(siteIcon(library,url,host),dp(38),dp(38));
-            String heading=library.field(url,"title",host);
-            TextView name = text(title.equals("Bookmarks")?library.field(url,"label",heading):heading,15,foreground()); name.setSingleLine(); name.setEllipsize(TextUtils.TruncateAt.END);
-            name.setPadding(dp(14),0,dp(8),0); row.addView(name,new LinearLayout.LayoutParams(0,dp(60),1));
-            row.addView(text("↗",20,0xff52827e)); row.setContentDescription(url);
-            row.setOnClickListener(view -> open.accept(url)); card.addView(row);
-        }
-        column.addView(card);
+    Bitmap wallpaper(int index,int sample){
+        BitmapFactory.Options options=new BitmapFactory.Options();options.inSampleSize=sample;
+        try(java.io.InputStream input=context.getAssets().open("wallpapers/"+index+".webp")){
+            return BitmapFactory.decodeStream(input,null,options);
+        }catch(java.io.IOException error){return null;}
     }
 
-    View home(Library source, JSONArray saved, JSONArray history, Runnable bookmarks, Runnable recent, Consumer<String> open, Runnable search) {
-        library=source;
-        ScrollView scroll = new ScrollView(context); scroll.setBackgroundColor(paper());
-        LinearLayout column = new LinearLayout(context); column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(dp(18),dp(20),dp(18),dp(32)); scroll.addView(column);
-        LinearLayout hero = new LinearLayout(context); hero.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable ocean = new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{INK,0xff104d56,0xff168574});
-        ocean.setCornerRadius(dp(30)); hero.setBackground(ocean); hero.setPadding(dp(20),dp(24),dp(20),dp(20));
-        LinearLayout brand = new LinearLayout(context); brand.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView fin = new ImageView(context); fin.setImageResource(R.drawable.fin); brand.addView(fin,dp(44),dp(44));
-        brand.addView(text("  Quietfin",24,Color.WHITE)); hero.addView(brand);
-        TextView prompt = text("Where to next?",28,Color.WHITE); prompt.setLetterSpacing(-.035f);
-        hero.addView(prompt,-1,dp(84));
-        TextView input = text("Search or enter address   →",15,INK); input.setGravity(Gravity.CENTER);
-        input.setBackground(shape(MINT,28)); input.setOnClickListener(view -> search.run());
-        hero.addView(input,-1,dp(54)); column.addView(hero);
-        section(column,"Bookmarks",saved,bookmarks,open);
-        section(column,"Recent",history,recent,open);
-        return scroll;
+    View home(Library library,String engine,Consumer<String> open,Runnable search,Runnable customize){
+        FrameLayout page=new FrameLayout(context);page.setBackgroundColor(INK);
+        ImageView scenery=new ImageView(context);scenery.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        scenery.setImageBitmap(wallpaper(library.data.optInt("wallpaper",0),1));
+        page.addView(scenery,-1,-1);
+        ScrollView scroll=new ScrollView(context);scroll.setFillViewport(true);scroll.setBackgroundColor(0x55041528);
+        page.addView(scroll,-1,-1);
+        LinearLayout column=new LinearLayout(context);column.setOrientation(LinearLayout.VERTICAL);column.setGravity(Gravity.CENTER);
+        column.setPadding(dp(18),dp(24),dp(18),dp(72));scroll.addView(column);
+        TextView brand=text("Quietfin",44,Color.WHITE);brand.setLetterSpacing(-.045f);brand.setGravity(Gravity.CENTER);
+        brand.setShadowLayer(dp(12),0,dp(2),0x88002130);column.addView(brand,-1,dp(88));
+        TextView input=action("Search "+engine+" or enter address", "Search with "+engine+" or enter address",search);
+        input.setTextSize(15);input.setTextColor(INK);input.setBackground(shape(Color.WHITE,28));column.addView(input,-1,dp(54));
+        JSONArray history=library.data.optJSONArray("history");
+        java.util.Map<String,String> recent=new java.util.LinkedHashMap<>();
+        java.util.Map<String,Integer> frequency=new java.util.HashMap<>();
+        for(int index=history.length()-1;index>=0;index--){
+            String url=history.optString(index);Uri uri=Uri.parse(url);
+            if(!android.webkit.URLUtil.isNetworkUrl(url)||uri.getUserInfo()!=null||uri.getHost()==null)continue;
+            String host=uri.getHost().toLowerCase(java.util.Locale.ROOT).replaceFirst("^www[.]","");
+            recent.putIfAbsent(host,url);frequency.merge(host,1,Integer::sum);
+        }
+        java.util.List<String> hosts=new java.util.ArrayList<>(recent.keySet());
+        hosts.sort((first,second)->frequency.get(second).compareTo(frequency.get(first)));
+        LinearLayout row=null;
+        for(int index=0;index<Math.min(8,hosts.size());index++){
+            if(index%4==0){row=new LinearLayout(context);row.setGravity(Gravity.CENTER);column.addView(row,-1,dp(96));}
+            String host=hosts.get(index),url=recent.get(host);
+            LinearLayout tile=new LinearLayout(context);tile.setOrientation(LinearLayout.VERTICAL);tile.setGravity(Gravity.CENTER);
+            tile.setFocusable(true);tile.setOnClickListener(view->open.accept(url));tile.setContentDescription(host);
+            FrameLayout circle=new FrameLayout(context);circle.setBackground(shape(0xfaffffff,24));
+            circle.addView(siteIcon(library,url,host),new FrameLayout.LayoutParams(dp(26),dp(26),Gravity.CENTER));tile.addView(circle,dp(46),dp(46));
+            TextView caption=text(host,12,Color.WHITE);caption.setGravity(Gravity.CENTER);caption.setSingleLine();
+            caption.setEllipsize(TextUtils.TruncateAt.END);caption.setShadowLayer(4,0,2,Color.BLACK);tile.addView(caption,-1,dp(28));
+            row.addView(tile,new LinearLayout.LayoutParams(0,-1,1));
+        }
+        TextView choose=action("Wallpapers","Choose wallpaper",customize);choose.setTextSize(14);choose.setBackground(shape(0x99041528,24));
+        FrameLayout.LayoutParams footer=new FrameLayout.LayoutParams(dp(128),dp(48),Gravity.BOTTOM|Gravity.END);
+        footer.setMargins(0,0,dp(12),dp(12));page.addView(choose,footer);return page;
     }
 }

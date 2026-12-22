@@ -422,7 +422,7 @@ public class Browser extends Activity {
                 .setSingleChoiceItems(choices,selected,(picker,which)->{
                     picker.dismiss();
                     try {
-                        if(search){library.data.put("engine",choices[which]);updateSearchHint();}
+                        if(search){library.data.put("engine",choices[which]);updateSearchHint();if(home!=null)select(active);}
                         else {
                             int zoom=Integer.parseInt(choices[which].replace("%",""));
                             library.data.put("textZoom",zoom);
@@ -451,7 +451,7 @@ public class Browser extends Activity {
         getSystemService(InputMethodManager.class).showSoftInput(address,0);
     }
 
-    private void newTab() { select(create(""));focusAddress(); }
+    private void newTab() { select(create(""));if(split!=null)focusAddress(); }
 
     private void hideSuggestions(){
         if(suggestions!=null){stage.removeView(suggestions);suggestions=null;}
@@ -771,9 +771,30 @@ public class Browser extends Activity {
     }
 
     private void showHome(){
-        home = chrome.home(library,library.data.optJSONArray("saved"),library.data.optJSONArray("history"),
-            ()->list("saved"),()->list("history"),this::browse,this::focusAddress);
+        home=chrome.home(library,ENGINES[engine()],this::browse,this::focusAddress,this::wallpapers);
         stage.addView(home);
+    }
+
+    private void wallpapers(){
+        String[] names={"Starfall","Emerald nebula","First light","Pine valley","Amber dusk","Northern lights","Sea glass","Midnight tide","Sandstone","Ice fields"};
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout gallery=new LinearLayout(this);gallery.setOrientation(LinearLayout.VERTICAL);scroll.addView(gallery);
+        for(int offset=0;offset<names.length;offset+=2){
+            LinearLayout row=new LinearLayout(this);gallery.addView(row);
+            for(int index=offset;index<offset+2;index++){
+                int choice=index;
+                ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                image.setPadding(dp(4),dp(4),dp(4),dp(4));image.setContentDescription(names[index]);image.setFocusable(true);
+                if(library.data.optInt("wallpaper",0)==index)image.setBackgroundColor(Chrome.MINT);
+                image.setImageBitmap(chrome.wallpaper(choice,8));
+                image.setOnClickListener(view->{
+                    try{library.data.put("wallpaper",choice);}catch(JSONException error){throw new IllegalStateException(error);}
+                    dialog.dismiss();select(active);
+                });
+                row.addView(image,new LinearLayout.LayoutParams(0,dp(92),1));
+            }
+        }
+        dialog=sheet().setTitle("Wallpapers").setView(scroll).setNegativeButton("Cancel",null).show();
     }
 
     private String tabUrl(WebView page) {

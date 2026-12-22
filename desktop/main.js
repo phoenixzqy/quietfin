@@ -385,7 +385,9 @@ function create(url='',restoring=false,group=0,webContents=null){
     if(guest)return render()
     if(tab.restoring){tab.restoring=false;save();render();return}
     profile.details??={}
-    profile.details[url]={...profile.details[url],visited:Date.now()}
+    const visits=profile.history.includes(url)?(profile.details[url]?.visits||1)+1:1
+    profile.details[url]={...profile.details[url],visited:Date.now(),visits}
+    if(profile.history.length>=500&&!profile.history.includes(url))delete profile.details[profile.history.at(-1)]?.visits
     profile.history=[url,...profile.history.filter(item=>item!==url)].slice(0,500)
     save();render()
   }
@@ -617,6 +619,7 @@ function action(name,value){
     profile.apps=(profile.apps||[]).filter(entry=>entry.id!==value);save();render();return
   }
   switch(name){
+    case 'wallpaper':if(Number.isInteger(value)&&value>=0&&value<10)profile.wallpaper=value;break
     case 'vertical':profile.vertical=!profile.vertical;sidebarPreview=false;break
     case 'sidebar-pin':profile.sidebarPinned=profile.sidebarPinned===false;sidebarPreview=false;break
     case 'reopen':if(closedTabs.length)activate(create(closedTabs.pop(),false,tab.group));break
@@ -657,7 +660,9 @@ function action(name,value){
     case 'remove':{
       const key=value.key==='history'?'history':'bookmarks'
       profile[key]=profile[key].filter(url=>url!==value.url)
-      if(key==='history'&&profile.details?.[value.url])delete profile.details[value.url].visited
+      if(key==='history'&&profile.details?.[value.url]){
+        delete profile.details[value.url].visited;delete profile.details[value.url].visits
+      }
       if(key==='bookmarks'&&profile.details?.[value.url])delete profile.details[value.url].label
       break
     }
@@ -665,12 +670,12 @@ function action(name,value){
       if(tab.internal!=='history')return
       closedTabs.length=0
       profile.history=[]
-      for(const entry of Object.values(profile.details||{}))delete entry.visited
+      for(const entry of Object.values(profile.details||{})){delete entry.visited;delete entry.visits}
       break
     case 'lock':return lock()
   }
   save();render()
-  if(name==='new'&&!current().url)focusRegion('address')
+  if(name==='new'&&!current().url)focusRegion('search')
 }
 function focusRegion(region){
   if(!profile||fullscreen)return

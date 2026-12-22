@@ -125,6 +125,7 @@ browserUI.focus(region=>{
     suggest();return
   }
   if(region==='address')return selectAddress()
+  if(region==='search')return find('.start-search input')?.focus({preventScroll:true})
   if(region==='tabs'){
     if(isRail)previewRail(true)
     return (find('[role=tab][aria-selected=true]')||find('.current .fold'))?.focus()
@@ -441,6 +442,49 @@ function drawTabs(state){
   if(previous!==String(state.ids[state.index]))(tabs.querySelector('.selected')||tabs.querySelector('.current .fold'))?.scrollIntoView({inline:'nearest',block:'nearest'})
   updateArrows()
 }
+const landscapes=['Starfall','Emerald nebula','First light','Pine valley','Amber dusk','Northern lights','Sea glass','Midnight tide','Sandstone','Ice fields']
+function frequentSites(state){
+  const sites=new Map()
+  for(const url of state.history){
+    if(!URL.canParse(url))continue
+    const parsed=new URL(url)
+    if(!['https:','http:'].includes(parsed.protocol)||parsed.username||parsed.password)continue
+    const host=parsed.host.replace(/^www\./,'')
+    if(!sites.has(host))sites.set(host,{host,url,visits:0})
+    sites.get(host).visits+=state.details?.[url]?.visits||1
+  }
+  return [...sites.values()].sort((first,second)=>second.visits-first.visits).slice(0,8)
+}
+function newTabPage(parent,state){
+  const selected=Number.isInteger(state.wallpaper)&&landscapes[state.wallpaper]?state.wallpaper:0
+  const image=index=>`url("../shared/wallpapers/${index}.webp")`
+  const page=element(parent,'div','','start-page')
+  page.style.backgroundImage=`linear-gradient(#06132225,#04132666),${image(selected)}`
+  const center=element(page,'div','','start-center')
+  element(center,'div','Quietfin','wordmark')
+  const form=element(center,'form','','start-search')
+  const input=element(form,'input');input.type='search';input.autocomplete='off'
+  input.placeholder=`Search ${state.engine||'DuckDuckGo'} or enter address`;input.setAttribute('aria-label',input.placeholder)
+  button(form,'→').setAttribute('aria-label','Go')
+  form.onsubmit=event=>{event.preventDefault();if(input.value.trim())send('go',input.value)}
+  const sites=element(center,'div','','frequent')
+  for(const {host,url} of frequentSites(state)){
+    const link=button(sites,'',()=>send('go',url));link.title=host
+    favicon(link,url,state.details?.[url]);element(link,'span',host,'caption')
+  }
+  const footer=element(page,'div','','start-footer')
+  for(const [name,label] of [['bookmarks','Saved'],['history','History']])button(footer,label,()=>send(name))
+  const picker=element(footer,'details','','wallpapers')
+  element(picker,'summary','Wallpapers')
+  const gallery=element(picker,'div','','gallery')
+  landscapes.forEach((name,index)=>{
+    const choice=button(gallery,'',()=>send('wallpaper',index))
+    choice.title=name;choice.setAttribute('aria-label',name);choice.setAttribute('aria-pressed',String(index===selected))
+    choice.style.backgroundImage=image(index)
+  })
+  page.onkeydown=event=>{if(event.key==='Escape')picker.open=false}
+  return input
+}
 let railSnapshot
 browserUI.listen(drawState)
 function drawState(state){
@@ -475,8 +519,13 @@ function drawState(state){
   panes.hidden=!split
   if(!split)handles.replaceChildren()
   const main=find('main')
+  const previousSearch=find('.start-search input')
+  const draft=previousSearch?.dataset.id===String(state.ids?.[state.index])?previousSearch.value:''
+  const searching=previousSearch===document.activeElement
   content.replaceChildren()
-  main.hidden=!!split&&!state.panel||!!state.url
+  const start=!state.guest&&!state.locked&&!state.panel&&!state.url
+  main.classList.toggle('start',start)
+  main.hidden=!!state.url
   main.classList.toggle('internal',!!state.panel)
   main.classList.toggle('settings',state.panel==='settings')
   if(main.parentNode!==document.body)document.body.append(main)
@@ -504,7 +553,7 @@ function drawState(state){
         pane.dataset.group=group;place(pane,geometry?.boxes[group])
         pane.classList.toggle('active',index===state.index)
         if(index!==state.index)pane.onclick=()=>send('select',index)
-        if(state.panel&&index===state.index)pane.append(main)
+        if((state.panel||start)&&index===state.index)pane.append(main)
         else if(!state.urls[index])element(pane,'span',state.tabOptions[index].internal?'Select this group to view the page.':'Select this group and enter an address.')
       }
     }
@@ -567,10 +616,10 @@ function drawState(state){
     return
   }
   if(state.panel)library(state,items)
-  else if(!split&&!state.url){
-    const links=element(items,'div','','quick-links')
-    for(const [name,title] of Object.entries({bookmarks:'Saved',history:'History',apps:'Web apps',settings:'Settings'}))button(links,title,()=>send(name))
+  else if(start){
+    const input=newTabPage(items,state);input.dataset.id=state.ids[state.index];input.value=draft
+    if(searching)input.focus()
   }
   if(filtering&&items.querySelector('input'))items.querySelector('input').focus()
-  else if(!state.panel&&!state.url&&document.activeElement===document.body)address.focus()
+  else if(start&&document.activeElement===document.body)find('.start-search input').focus({preventScroll:true})
 }
