@@ -47,7 +47,7 @@ function bindTab(item,id,vertical){
     if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.target.role!=='tab')return
     if(event.key==='Enter'||event.key===' '){event.preventDefault();send('activate-tab',id);return}
     if(event.key==='Delete'){event.preventDefault();send('close-id',id);return}
-    const choices=Array.from(find('#tabs').querySelectorAll('[role=tab]'))
+    const choices=Array.from(find('#tabs').querySelectorAll('[role=tab]')).filter(node=>node.getClientRects().length)
     const index=choices.indexOf(event.target)
     const keys={Home:0,End:choices.length-1,[vertical?'ArrowUp':'ArrowLeft']:(index+choices.length-1)%choices.length,
       [vertical?'ArrowDown':'ArrowRight']:(index+1)%choices.length}
@@ -127,14 +127,14 @@ browserUI.focus(region=>{
   if(region==='address')return selectAddress()
   if(region==='tabs'){
     if(isRail)previewRail(true)
-    return find('[role=tab][aria-selected=true]')?.focus()
+    return (find('[role=tab][aria-selected=true]')||find('.current .fold'))?.focus()
   }
   if(region==='page'){const main=find('main');main.tabIndex=-1;main.focus();return}
   const regions=document.body.classList.contains('guest')?['address','page']:['tabs','address','page']
   const active=document.activeElement.closest('section')?'tabs':document.activeElement.closest('nav')?'address':'page'
   send('focus-region',regions[(regions.indexOf(active)+(region==='next'?1:-1)+regions.length)%regions.length])
 })
-const panes=find('#panes'), splitter=find('#splitter'), notice=find('#notice')
+const panes=find('#panes'), handles=find('#handles'), notice=find('#notice')
 const downloadButton=find('[data-action=downloads]'),downloadProgress=downloadButton.querySelector('progress')
 let transfers=[]
 function bytes(amount){
@@ -192,40 +192,50 @@ if(!isRail)browserUI.downloads(({entries,progress,count})=>{
   const list=find('.download-list')
   if(list)drawDownloads(list)
 })
-let noticeTimer, ratio=.5, dragging=null
+let noticeTimer,geometry
 browserUI.notice(message=>{
   notice.textContent=message;notice.hidden=false
   clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{notice.hidden=true},4500)
 })
-function setRatio(value){
-  ratio=Math.max(.2,Math.min(.8,value))
-  panes.style.setProperty('--ratio',ratio)
-  panes.style.setProperty('--first',`${ratio*100}fr`)
-  panes.style.setProperty('--second',`${(1-ratio)*100}fr`)
-  splitter.setAttribute('aria-valuenow',Math.round(ratio*100))
+function place(node,box){
+  if(box)Object.assign(node.style,{left:`${box.x}px`,top:`${box.y}px`,width:`${box.width}px`,height:`${box.height}px`})
 }
-splitter.onpointerdown=event=>{
-  if(event.button!==0||dragging!==null)return
-  dragging=event.pointerId;splitter.setPointerCapture(dragging)
+function makeHandle(index){
+  const bar=element(handles,'div','','splitter')
+  bar.role='separator';bar.tabIndex=0;bar.setAttribute('aria-label',`Resize tab groups ${index+1}`)
+  let pending
+  bar.onpointerdown=event=>{
+    if(event.button===0)bar.setPointerCapture(event.pointerId)
+  }
+  bar.onpointermove=event=>{
+    if(!bar.hasPointerCapture(event.pointerId))return
+    const {stacked,origin,length}=geometry.handles[index],bounds=panes.getBoundingClientRect()
+    const position=stacked?event.clientY-bounds.top:event.clientX-bounds.left
+    pending=(position-origin-4)/length
+    send('split-resize',{index,ratio:pending})
+  }
+  bar.onlostpointercapture=()=>{
+    if(pending!==undefined)send('split-resize-end',{index,ratio:pending})
+    pending=undefined
+  }
+  bar.onkeydown=event=>{
+    const {stacked,ratio,low,high}=geometry.handles[index]
+    const values={Home:low,End:high,[stacked?'ArrowUp':'ArrowLeft']:ratio-.05,[stacked?'ArrowDown':'ArrowRight']:ratio+.05}
+    if(!Object.hasOwn(values,event.key))return
+    event.preventDefault();send('split-resize-end',{index,ratio:values[event.key]})
+  }
+  return bar
 }
-splitter.onpointermove=event=>{
-  if(event.pointerId!==dragging)return
-  const box=panes.getBoundingClientRect(), stacked=panes.classList.contains('stacked')
-  setRatio(stacked?(event.clientY-box.top-4)/(box.height-8):(event.clientX-box.left-4)/(box.width-8))
-  send('split-resize',ratio)
-}
-splitter.onlostpointercapture=()=>{
-  if(dragging===null)return
-  dragging=null;send('split-resize-end',ratio)
-}
-splitter.onkeydown=event=>{
-  const stacked=panes.classList.contains('stacked')
-  const delta=event.key===(stacked?'ArrowUp':'ArrowLeft')?-.05:event.key===(stacked?'ArrowDown':'ArrowRight')?.05:0
-  if(!delta&&event.key!=='Home'&&event.key!=='End')return
-  event.preventDefault()
-  setRatio(event.key==='Home'?.2:event.key==='End'?.8:ratio+delta)
-  send('split-resize-end',ratio)
-}
+browserUI.paneLayout(next=>{
+  geometry=next
+  for(const pane of document.querySelectorAll('.pane'))place(pane,next.boxes[pane.dataset.group])
+  while(handles.childElementCount>next.handles.length)handles.lastChild.remove()
+  next.handles.forEach(({box,stacked,ratio,low,high},index)=>{
+    const bar=handles.children[index]||makeHandle(index)
+    place(bar,box);bar.setAttribute('aria-orientation',stacked?'horizontal':'vertical')
+    for(const [key,value] of Object.entries({now:ratio,min:low,max:high}))bar.setAttribute(`aria-value${key}`,Math.round(value*100))
+  })
+})
 function element(parent,tag,text,kind){
   const node=document.createElement(tag);node.textContent=text;node.className=kind||'';parent.append(node);return node
 }
@@ -330,17 +340,82 @@ function library(state,items){
   }
   search.oninput=()=>{query=search.value;draw()};draw()
 }
+let editingGroup=null
+const overflow=new ResizeObserver(updateArrows)
+function groupLabel(parent,state,group,name,folded){
+  const label=element(parent,'div','','group-label')
+  const fold=button(label,'',()=>send('group-options',{group,folded:!folded}))
+  fold.className='fold';fold.title=`${folded?'Expand':'Collapse'} ${name}`
+  fold.setAttribute('aria-expanded',String(!folded))
+  element(fold,'span',folded?'▸':'▾')
+  element(fold,'span',name,'caption')
+  const edit=button(label,'✎',()=>{
+    const input=element(label,'input','','group-name')
+    input.maxLength=40;input.value=name;input.setAttribute('aria-label','Group name')
+    fold.hidden=edit.hidden=true
+    editingGroup={state}
+    input.onkeydown=event=>{
+      if(event.isComposing)return
+      if(event.key==='Escape')input.value=name
+      if(['Enter','Escape'].includes(event.key)){event.preventDefault();input.blur()}
+    }
+    input.onblur=()=>{
+      if(!editingGroup)return
+      const latest=editingGroup.state
+      editingGroup=null
+      if(input.value.trim()!==name)send('group-options',{group,name:input.value})
+      input.remove();fold.hidden=edit.hidden=false
+      if(latest!==state)drawTabs(latest)
+    }
+    input.focus();input.select()
+  })
+  edit.className='edit-group';edit.title=`Rename ${name}`
+}
+function updateArrows(){
+  const row=find('.tab-row.expanded')
+  if(!row)return
+  const list=row.querySelector('.tab-list'),before=row.firstChild,after=row.lastChild
+  const size=isRail?'clientHeight':'clientWidth'
+  const range=isRail?list.scrollHeight:list.scrollWidth
+  const position=isRail?list.scrollTop:list.scrollLeft
+  before.hidden=after.hidden=range<=row[size]
+  before.disabled=position<=0;after.disabled=position+list[size]>=range-1
+}
 function drawTabs(state){
-  const tabs=find('#tabs'),previous=tabs.querySelector('.selected')?.dataset.id
+  if(editingGroup){editingGroup.state=state;return}
+  const tabs=find('#tabs'),previous=tabs.dataset.selected
+  tabs.dataset.selected=state.ids[state.index]
   const focused=document.activeElement.closest('.tab')?.dataset.id
   tabs.setAttribute('aria-orientation',state.vertical?'vertical':'horizontal')
-  const scroll=tabs.scrollTop
+  overflow.disconnect()
+  const axis=isRail?'scrollTop':'scrollLeft'
+  const position=tabs.querySelector('.tab-list')?.[axis]||0
   const fragment=document.createDocumentFragment()
-  for(const group of state.split?[0,1]:[0]){
-    if(state.split)element(fragment,'span',`Group ${group+1}`,'tab-group')
+  const row=element(fragment,'div','','tab-row expanded')
+  const arrow=direction=>{
+    const control=button(row,isRail?(direction<0?'⌃':'⌄'):(direction<0?'‹':'›'),()=>{
+      list.scrollBy({[isRail?'top':'left']:direction*Math.max(36,list[isRail?'clientHeight':'clientWidth']*.8),behavior:'smooth'})
+    })
+    control.className='scroll-tabs';control.hidden=true
+    control.title=direction<0?'Previous tabs':'Next tabs'
+  }
+  arrow(-1)
+  const list=element(row,'div','','tab-list')
+  arrow(1);list.onscroll=updateArrows
+  const order=state.split?.order??[0]
+  for(const group of order){
+    const options=state.split?.options?.[group]
+    const name=options?.name||`Group ${group+1}`
+    const container=state.split?element(list,'div','','tab-group'):list
+    if(state.split){
+      container.dataset.group=group
+      container.classList.toggle('current',state.split.groups[state.index]===group)
+      groupLabel(container,state,group,name,!!options?.folded)
+      if(options?.folded)continue
+    }
     state.titles.forEach((title,index)=>{
       if(state.split&&state.split.groups[index]!==group)return
-      const item=element(fragment,'div','','tab')
+      const item=element(container,'div','','tab')
       item.role='presentation'
       item.dataset.id=state.ids[index]
       bindTab(item,state.ids[index],state.vertical)
@@ -350,7 +425,7 @@ function drawTabs(state){
       select.role='tab';select.tabIndex=index===state.index?0:-1
       select.setAttribute('aria-selected',String(index===state.index))
       select.setAttribute('aria-haspopup','menu')
-      select.setAttribute('aria-label',[title,state.split&&`Group ${group+1}`,options?.pinned&&'Pinned',options?.muted&&'Muted'].filter(Boolean).join(', '))
+      select.setAttribute('aria-label',[title,state.split&&name,options?.pinned&&'Pinned',options?.muted&&'Muted'].filter(Boolean).join(', '))
       favicon(select,state.urls[index],isRail?{icon:state.tabIcons[index]}:state.details?.[state.urls[index]])
       element(select,'span',title,'caption')
       if(options?.muted)element(select,'span','Muted','muted')
@@ -360,9 +435,11 @@ function drawTabs(state){
     })
   }
   tabs.replaceChildren(fragment)
+  overflow.observe(list);overflow.observe(list.parentElement);updateArrows()
+  list[axis]=position
   if(focused)(tabs.querySelector(`[data-id="${focused}"] [role=tab]`)||tabs.querySelector('[aria-selected=true]'))?.focus()
-  if(isRail&&previous===String(state.ids[state.index]))tabs.scrollTop=scroll
-  else tabs.querySelector('.selected')?.scrollIntoView({inline:'nearest',block:'nearest'})
+  if(previous!==String(state.ids[state.index]))(tabs.querySelector('.selected')||tabs.querySelector('.current .fold'))?.scrollIntoView({inline:'nearest',block:'nearest'})
+  updateArrows()
 }
 let railSnapshot
 browserUI.listen(drawState)
@@ -370,7 +447,7 @@ function drawState(state){
   if(state.panel!=='settings'&&protection.open)protection.close()
   theme=state.theme||'System';applyTheme()
   address.placeholder=`Search ${state.engine||'DuckDuckGo'} or enter address`
-  if(state.locked){sourceId=null;pendingState=null}
+  if(state.locked){sourceId=null;pendingState=null;editingGroup=null;overflow.disconnect();delete find('#tabs').dataset.selected}
   if(sourceId!==null){pendingState=state;return}
   document.body.classList.toggle('vertical',!!state.vertical)
   const unpinned=state.vertical&&state.sidebarPinned===false
@@ -383,7 +460,7 @@ function drawState(state){
     find('header').hidden=!!state.locked
     if(state.locked){railSnapshot=null;find('#tabs').replaceChildren()}
     else{
-      const next=JSON.stringify([state.ids,state.index,state.titles,state.urls,state.tabIcons,state.tabOptions,state.split?.groups,state.split?.selected])
+      const next=JSON.stringify([state.ids,state.index,state.titles,state.urls,state.tabIcons,state.tabOptions,state.split?.groups,state.split?.selected,state.split?.options])
       if(next!==railSnapshot){drawTabs(state);railSnapshot=next}
     }
     return
@@ -396,9 +473,7 @@ function drawState(state){
   const items=find('#items'),tabs=find('#tabs')
   const content=find('#pane-content'), split=state.split
   panes.hidden=!split
-  panes.classList.toggle('stacked',split?.mode==='stacked')
-  splitter.setAttribute('aria-orientation',split?.mode==='stacked'?'horizontal':'vertical')
-  if(dragging===null)setRatio(split?.ratio??.5)
+  if(!split)handles.replaceChildren()
   const main=find('main')
   content.replaceChildren()
   main.hidden=!!split&&!state.panel||!!state.url
@@ -424,10 +499,11 @@ function drawState(state){
     previousTab=state.ids[state.index]
     if(!state.vertical)drawTabs(state)
     if(split){
-      for(const group of [0,1]){
+      for(const group of split.order){
         const index=split.selected[group], pane=element(content,'div','','pane')
-        const title=button(pane,`Group ${group+1} · ${state.titles[index]}`,()=>send('select',index))
-        title.classList.toggle('active',index===state.index)
+        pane.dataset.group=group;place(pane,geometry?.boxes[group])
+        pane.classList.toggle('active',index===state.index)
+        if(index!==state.index)pane.onclick=()=>send('select',index)
         if(state.panel&&index===state.index)pane.append(main)
         else if(!state.urls[index])element(pane,'span',state.tabOptions[index].internal?'Select this group to view the page.':'Select this group and enter an address.')
       }

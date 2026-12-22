@@ -3,6 +3,7 @@ contextBridge.exposeInMainWorld('browserUI',{
   mac:process.platform==='darwin',
   send:(name,value)=>ipcRenderer.send('action',name,value),
   listen:handler=>ipcRenderer.on('state',(_,state)=>handler(state)),
+  paneLayout:handler=>ipcRenderer.on('pane-layout',(_,geometry)=>handler(geometry)),
   focus:handler=>ipcRenderer.on('focus',(_,region)=>handler(region)),
   notice:handler=>ipcRenderer.on('notice',(_,message)=>handler(message)),
   siteSelection:handler=>ipcRenderer.on('site-selection',(_,open,url,input,step)=>handler(open,url,input,step)),

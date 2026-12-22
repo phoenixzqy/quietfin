@@ -43,8 +43,11 @@ const closedTabs=[]
 const icons={}
 const separator={type:'separator'}
 const item=(icon,label,click,enabled=true)=>({icon:icons[icon],label,click,enabled})
-const shown=[null,null]
-let split=null, ratio=.5
+const panes=require('./panes')
+const shown=[]
+let split=null
+let groupOptions={}
+const groupOrder=()=>panes.groups(split??0)
 let sidebar,sidebarPreview=false
 const railWidth=48,sidebarWidth=224,toolbarHeight=44
 function layoutSidebar(){
@@ -58,7 +61,6 @@ function layoutSidebar(){
 }
 const appWindows=new Map()
 const current=()=>tabs[profile.index]
-const splitModes=['side-by-side','stacked']
 const read=()=>JSON.parse(fs.readFileSync(file,'utf8'))
 function gate(){
   if(!fs.existsSync(file))return 'setup'
@@ -69,7 +71,7 @@ function save(){
   if(!profile||guest) return
   profile.urls=tabs.map(tab=>tab.url)
   profile.tabOptions=tabs.map(tab=>({internal:tab.internal,pinned:!!tab.pinned,muted:tab.view.webContents.isAudioMuted()}))
-  profile.split=split?{mode:split,ratio,groups:tabs.map(tab=>tab.group),selected:shown.map(tab=>tabs.indexOf(tab))}:null
+  profile.split=split?{tree:split,options:groupOptions,groups:tabs.map(tab=>tab.group),selected:shown.map(tab=>tabs.indexOf(tab))}:null
   const retained=new Set([...profile.urls,...profile.bookmarks,...profile.history])
   for(const url of Object.keys(profile.details||{}))if(!retained.has(url))delete profile.details[url]
   const record=JSON.parse(seal(profile,secret))
@@ -77,24 +79,25 @@ function save(){
   fs.writeFileSync(file+'.tmp',JSON.stringify(record),{mode:0o600})
   fs.renameSync(file+'.tmp',file)
 }
-function layout(){
-  if(win.isDestroyed())return
-  layoutSidebar()
-  if(!profile)return
+function workspace(){
   const [fullWidth,height]=win.getContentSize()
   const left=!fullscreen&&profile.vertical?(profile.sidebarPinned===false?railWidth:sidebarWidth):0
   const width=fullWidth-left
   const top=fullscreen?0:profile.vertical?toolbarHeight:84
-  const horizontal=split==='side-by-side'
-  const size=horizontal?width:height-top
-  const half=Math.round((size-8)*ratio)
+  return {left,top,width,height:height-top}
+}
+function layout(){
+  if(win.isDestroyed())return
+  layoutSidebar()
+  if(!profile)return
+  const {left,top,width,height}=workspace()
+  const geometry=split&&!fullscreen?panes.measure(split,{width,height}):null
+  if(geometry)win.webContents.send('pane-layout',geometry)
   for(const tab of tabs){
     tab.view.setVisible((split&&!fullscreen?shown[tab.group]===tab:tab===current()) && (!!tab.url||tab.child))
-    if(!split||fullscreen){tab.view.setBounds({x:left,y:top,width,height:Math.max(1,height-top)});continue}
-    const offset=tab.group?half+8:0
-    const extent=tab.group?size-offset:half
-    tab.view.setBounds(horizontal?{x:left+offset,y:top+30,width:extent,height:height-top-30}:
-      {x:left,y:top+offset+30,width,height:Math.max(1,extent-30)})
+    const box=geometry?.boxes[tab.group]??{x:0,y:0,width,height}
+    const inset=geometry?2:0
+    tab.view.setBounds({x:left+box.x+inset,y:top+box.y+inset,width:box.width-2*inset,height:Math.max(1,box.height-2*inset)})
   }
 }
 function render(message=''){
@@ -109,7 +112,7 @@ function render(message=''){
   }
   const candidate=!guest&&siteWindow(current()?.url)
   const tabState={ids:tabs.map(tab=>tab.view.webContents.id),titles:tabs.map(tab=>internalPages[tab.internal]||tab.view.webContents.getTitle()||tab.url||'New tab'),
-    index:profile.index,split:profile.split,tabOptions:profile.tabOptions,vertical:profile.vertical,sidebarPinned:profile.sidebarPinned,theme:profile.theme}
+    index:profile.index,split:split?{...profile.split,order:groupOrder()}:null,tabOptions:profile.tabOptions,vertical:profile.vertical,sidebarPinned:profile.sidebarPinned,theme:profile.theme}
   sidebar.webContents.send('state',profile.vertical&&!guest?{...tabState,urls:profile.urls,tabIcons:tabs.map(tab=>profile.details?.[tab.url]?.icon)}:{locked:true})
   win.webContents.send('state',{...profile,...tabState,panel:current()?.internal,message,guest:!!guest,protected:!!secret,engines:Object.keys(engines),
     canInstall:!!candidate,installedName:candidate?installedApp(candidate.start)?.name:null,
@@ -121,19 +124,21 @@ function activate(tab){
   shown[tab.group]=tab
 }
 function mergeGroups(){
-  split=null;ratio=.5
+  split=null;groupOptions={}
   for(const tab of tabs)tab.group=0
-  shown[0]=current();shown[1]=null
+  shown.length=1;shown[0]=current()
 }
 function syncGroups(){
-  for(const group of [0,1]){
+  for(const group of groupOrder()){
     if(!tabs.includes(shown[group])||shown[group].group!==group)shown[group]=tabs.find(tab=>tab.group===group)||null
+    if(!shown[group]&&split){split=panes.replace(split,group,null);delete groupOptions[group]}
   }
-  if(!shown[0]||!shown[1])mergeGroups()
+  if(Number.isInteger(split))mergeGroups()
 }
 function byId(id){return tabs.find(tab=>tab.view.webContents.id===id)}
 function orderTabs(){
-  tabs.sort((first,second)=>first.group-second.group||Number(!!second.pinned)-Number(!!first.pinned))
+  const order=groupOrder()
+  tabs.sort((first,second)=>order.indexOf(first.group)-order.indexOf(second.group)||Number(!!second.pinned)-Number(!!first.pinned))
 }
 function arrange(tab,target,after){
   if(!tab||!target||tab===target)return
@@ -154,15 +159,27 @@ function tabMenu(tab){
   const trailing=others.filter(other=>tabs.indexOf(other)>tabs.indexOf(tab))
   const run=callback=>()=>{if(tabs.includes(tab))callback()}
   const selected=(name,value)=>run(()=>{activate(tab);action(name,value)})
+  const divideItem=(icon,label,mode)=>{
+    const enabled=!!panes.divide(split??0,tab.group,mode,workspace())
+    const reason=groupOrder().length===panes.limit?'four groups maximum':'not enough space'
+    return item(icon,enabled?label:`${label} (${reason})`,selected('split',mode),enabled)
+  }
+  const moves=groupOrder().flatMap(id=>{
+    if(id===tab.group)return []
+    const target=shown[id]
+    const title=internalPages[target.internal]||target.view.webContents.getTitle()||target.url||'New tab'
+    const name=groupOptions[id]?.name||`Group ${id+1}`
+    return [item('move',`Move to ${name}: ${title.slice(0,36)}`,selected('move-group',id))]
+  })
   const insert=url=>run(()=>arrange(create(url,false,tab.group),tab,true))
   const closeMany=list=>run(()=>{for(const other of list.reverse())if(tabs.includes(other))action('close',tabs.indexOf(other))})
   Menu.buildFromTemplate([
     item('add',profile.vertical?'New tab below':'New tab to the right',insert('')),
     item('copy','Duplicate tab',insert(tab.url),!tab.internal),
     item('reload','Refresh',run(()=>page.reload()),!!tab.url),separator,
-    item('vertical','Split side by side',selected('split','side-by-side')),
-    item('stacked','Split top and bottom',selected('split','stacked')),
-    ...(split?[item('move',`Move to group ${2-tab.group}`,selected('move-group')),item('merge','Merge groups',selected('merge-groups'))]:[]),
+    divideItem('vertical','Split side by side','side-by-side'),
+    divideItem('stacked','Split top and bottom','stacked'),
+    ...(split?[...moves,item('merge','Merge groups',selected('merge-groups'))]:[]),
     separator,
     item('pin',tab.pinned?'Unpin tab':'Pin tab',run(()=>{
       tab.pinned=!tab.pinned
@@ -442,7 +459,7 @@ function closeTab(closing){
   if(closing.url){closedTabs.push(closing.url);if(closedTabs.length>20)closedTabs.shift()}
   if(!tabs.length)create()
   activate(closing!==active?active:tabs.slice(target).find(item=>item.group===closing.group)||
-    tabs.slice(0,target).findLast(item=>item.group===closing.group)||shown[1-closing.group]||tabs[0])
+    tabs.slice(0,target).findLast(item=>item.group===closing.group)||shown.find(item=>tabs.includes(item))||tabs[0])
   syncGroups();dispose(closing);save();render()
 }
 function endSession(){
@@ -454,7 +471,7 @@ function endSession(){
   fullscreen=false;win.setFullScreen(false)
   tabs.splice(0).forEach(dispose)
   for(const window of appWindows.values())window.destroy()
-  shown.fill(null);split=null;ratio=.5;sidebarPreview=false
+  shown.length=0;split=null;groupOptions={};sidebarPreview=false
   closedTabs.length=0
   if(guest){guest.sites.clearStorageData();guest.sites.closeAllConnections();guest=null}
 }
@@ -476,15 +493,17 @@ function restore({pin,previous,confirm,allowHint}){
   secret=mode==='migrate'?derive(pin):key
   if(secret&&allowHint===true)secret.hint=pin[0]+pin.at(-1)
   const saved=profile.split
-  split=splitModes.includes(saved?.mode)?saved.mode:null
-  ratio=Number.isFinite(saved?.ratio)?Math.max(.2,Math.min(.8,saved.ratio)):.5
+  split=panes.restore(saved)
+  groupOptions=split?saved.options||{}:{}
+  const order=groupOrder()
   const urls=profile.urls.length?profile.urls:['']
   const restored=[]
   const isInternal=index=>!urls[index]&&Object.hasOwn(internalPages,profile.tabOptions?.[index]?.internal)
   const keep=isInternal(profile.index)?profile.index:urls.findIndex((_,index)=>isInternal(index))
   urls.forEach((url,index)=>{
     if(isInternal(index)&&index!==keep)return
-    const tab=create(url,true,split&&saved.groups?.[index]===1?1:0)
+    const group=saved?.groups?.[index]
+    const tab=create(url,true,order.includes(group)?group:order[0])
     restored[index]=tab
     const internal=profile.tabOptions?.[index]?.internal
     if(!url&&Object.hasOwn(internalPages,internal))tab.internal=internal
@@ -492,7 +511,7 @@ function restore({pin,previous,confirm,allowHint}){
     tab.view.webContents.setAudioMuted(!!profile.tabOptions?.[index]?.muted)
   })
   if(split){
-    shown[0]=restored[saved.selected?.[0]];shown[1]=restored[saved.selected?.[1]]
+    for(const group of order)shown[group]=restored[saved.selected?.[group]]
   }
   activate(restored[profile.index]||tabs[0]);syncGroups();save();downloads.publish();render()
 }
@@ -557,6 +576,13 @@ function action(name,value){
     save();render();return
   }
   if(name==='tab-menu')return tabMenu(byId(value))
+  if(name==='group-options'){
+    if(!split||!groupOrder().includes(value?.group))return
+    const options=groupOptions[value.group]??={}
+    if(typeof value.name==='string')options.name=value.name.trim().slice(0,40)
+    if(typeof value.folded==='boolean')options.folded=value.folded
+    save();render();return
+  }
   if(name==='activate-tab'){
     const target=byId(value)
     if(!target)return
@@ -577,8 +603,10 @@ function action(name,value){
     return
   }
   if(name==='split-resize'||name==='split-resize-end'){
-    if(split&&!fullscreen&&Number.isFinite(value)){
-      ratio=Math.max(.2,Math.min(.8,value));layout()
+    if(split&&!fullscreen&&Number.isFinite(value?.ratio)&&Number.isInteger(value.index)){
+      const handle=panes.measure(split,workspace()).handles[value.index]
+      if(!handle)return
+      handle.node.ratio=Math.max(handle.low,Math.min(handle.high,value.ratio));layout()
       if(name==='split-resize-end'){save();render()}
     }
     return
@@ -596,14 +624,12 @@ function action(name,value){
     case 'close':return closeTab(tabs[value??profile.index])
     case 'select':if(Number.isInteger(value)&&tabs[value])activate(tabs[value]);break
     case 'split':{
-      if(!splitModes.includes(value))return
-      if(!split){
-        if(tabs.length===1)activate(create('',false,1))
-        else{tab.group=1;activate(tab)}
-      }
-      split=value;syncGroups();break
+      const next=panes.divide(split??0,tab.group,value,workspace())
+      if(!next)return render()
+      split=next.tree
+      activate(create(web(tab.url)?tab.url:'',false,next.id));break
     }
-    case 'move-group':if(split){tab.group=1-tab.group;orderTabs();activate(tab);syncGroups()}break
+    case 'move-group':if(split&&groupOrder().includes(value)){tab.group=value;orderTabs();activate(tab);syncGroups()}break
     case 'merge-groups':orderTabs();activate(tab);mergeGroups();orderTabs();activate(tab);break
     case 'go':{
       const url=destination(value,profile.engine)
@@ -675,7 +701,7 @@ function shortcut(event,input){
       const digit=!input.shift&&/^[1-9]$/.test(input.key)
       if(cycle||digit){
         event.preventDefault()
-        const ordered=split?[...tabs.filter(tab=>!tab.group),...tabs.filter(tab=>tab.group)]:tabs
+        const ordered=groupOrder().flatMap(group=>tabs.filter(tab=>tab.group===group))
         const offset=input.shift?-1:1
         const index=cycle?(ordered.indexOf(current())+offset+tabs.length)%tabs.length:input.key==='9'?tabs.length-1:Number(input.key)-1
         if(ordered[index]){action('select',tabs.indexOf(ordered[index]));focusRegion(current().url?'page':current().internal?'page':'address')}
@@ -730,7 +756,7 @@ app.whenReady().then(()=>{
   rail.on('will-navigate',event=>event.preventDefault())
   rail.setWindowOpenHandler(()=>({action:'deny'}))
   rail.on('before-input-event',shortcut)
-  const railActions=new Set(['sidebar-preview','sidebar-pin','tabs','new','activate-tab','close-id','tab-menu','arrange','focus-region'])
+  const railActions=new Set(['sidebar-preview','sidebar-pin','tabs','new','activate-tab','close-id','tab-menu','arrange','focus-region','group-options'])
   ipcMain.on('action',(event,name,value)=>{
     if(event.senderFrame===win.webContents.mainFrame)action(name,value)
     else if(event.senderFrame===rail.mainFrame&&profile?.vertical&&!guest&&railActions.has(name))action(name,value)
