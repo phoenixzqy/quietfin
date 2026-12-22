@@ -27,7 +27,7 @@ public class Browser extends Activity {
     private Library library;
     private LinearLayout root;
     private FrameLayout stage;
-    private SplitPane split;
+    private TabGroup split;
     private EditText address;
     private ScrollView suggestions;
     private TextView count;
@@ -215,10 +215,13 @@ public class Browser extends Activity {
         if (tabs.isEmpty()) create("");
         int first=library.data.optInt("firstPane",-1), second=library.data.optInt("secondPane",-1);
         int selected=Math.max(0,Math.min(tabs.size()-1,library.data.optInt("index")));
-        if(first>=0&&second>=0&&first!=second&&first<tabs.size()&&second<tabs.size()&&(selected==first||selected==second)
+        split=TabGroup.restore(library.data.optJSONObject("layout"),tabs,tabs.get(selected));
+        if(split!=null)renderSplit(tabs.get(selected));
+        else if(first>=0&&second>=0&&first!=second&&first<tabs.size()&&second<tabs.size()&&(selected==first||selected==second)
                 &&web(tabUrl(tabs.get(first)))&&web(tabUrl(tabs.get(second)))){
-            showSplit(tabs.get(first),tabs.get(second),library.data.optBoolean("stacked"),
-                (float)library.data.optDouble("ratio",.5),tabs.get(selected));
+            split=new TabGroup(new TabGroup(tabs.get(first),"Group 1"),new TabGroup(tabs.get(second),"Group 2"),library.data.optBoolean("stacked"));
+            split.first.pages.addAll(tabs);split.first.pages.remove(tabs.get(second));
+            split.ratio=(float)library.data.optDouble("ratio",.5);renderSplit(tabs.get(selected));
         }else select(tabs.get(selected));
         if (web(pending)) select(create(pending));
         pending = null;
@@ -315,6 +318,7 @@ public class Browser extends Activity {
         root.setBackgroundColor(chrome.dark?0xff0e171b:Chrome.INK);
         if(stage!=null)stage.setBackgroundColor(chrome.paper());
         if(home!=null)select(active);
+        else if(split!=null)focusPane(active);
     }
 
     private void protection() {
@@ -344,14 +348,64 @@ public class Browser extends Activity {
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();
     }
 
+    private final class Panel {
+        final LinearLayout column=new LinearLayout(Browser.this);
+        LinearLayout pair;
+        boolean compact;
+        final String title;
+        Panel(String title){
+            this.title=title;
+            column.setOrientation(LinearLayout.VERTICAL);
+            column.setPadding(dp(16),0,dp(16),dp(12));
+        }
+        void section(String name){
+            pair=null;
+            TextView label=chrome.text(name,14,chrome.dark?Chrome.MINT:0xff09675e);
+            label.setAccessibilityHeading(true);label.setPadding(dp(4),dp(14),0,dp(6));column.addView(label);
+        }
+        void action(String name,String detail,Runnable task){
+            LinearLayout row=new LinearLayout(Browser.this);row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(14),dp(9),dp(14),dp(9));row.setMinimumHeight(dp(50));row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x4457e6c0),chrome.shape(chrome.card(),14),null));
+            row.addView(chrome.text(name,16,chrome.foreground()));
+            if(detail!=null)row.addView(chrome.text(detail,13,chrome.secondary()));
+            row.setFocusable(true);row.setOnClickListener(view->{dialog.dismiss();task.run();});
+            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.bottomMargin=dp(4);
+            if(compact){
+                if(pair==null||pair.getChildCount()==2){pair=new LinearLayout(Browser.this);column.addView(pair);}
+                params.width=0;params.weight=1;params.height=-1;params.setMarginEnd(dp(4));pair.addView(row,params);
+            }else column.addView(row,params);
+        }
+        void show(){
+            ScrollView scroll=new ScrollView(Browser.this);scroll.addView(column);
+            LinearLayout body=new LinearLayout(Browser.this);body.setOrientation(LinearLayout.VERTICAL);
+            body.setBackground(chrome.shape(chrome.paper(),24));
+            LinearLayout heading=new LinearLayout(Browser.this);heading.setPadding(dp(20),dp(6),dp(10),0);
+            heading.addView(chrome.text(title,22,chrome.foreground()),new LinearLayout.LayoutParams(0,dp(54),1));
+            TextView done=chrome.action("Done","Done",()->dialog.dismiss());done.setTextSize(15);done.setTextColor(chrome.foreground());
+            heading.addView(done,dp(68),dp(54));body.addView(heading);body.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+            dialog=sheet().setView(body).show();Window window=dialog.getWindow();window.setGravity(Gravity.BOTTOM);
+            window.setBackgroundDrawable(chrome.shape(chrome.paper(),24));
+            window.setLayout(Math.min(root.getWidth(),dp(600)),(int)(root.getHeight()*.86));
+        }
+    }
+
     private void settings() {
-        String[] options={"Search engine · "+ENGINES[engine()], "Page text size · "+library.data.optInt("textZoom",100)+"%",
-            webInspection?"Disable WebView inspection":"Enable WebView inspection", "Theme · "+library.data.optString("theme","System"),
-            library.hasPin()?"Turn off PIN protection":"Turn on PIN protection", "Secure DNS · Android Private DNS"};
-        dialog=sheet().setTitle("Settings").setItems(options,(box,index)->{
-            if(index==5){privateDns();return;}
-            if(index==2){toggleWebInspection();return;}
-            if(index==4){protection();return;}
+        Panel panel=new Panel("Settings");
+        panel.section("Browsing");
+        panel.action("Search engine",ENGINES[engine()],()->chooseSetting(0));
+        panel.section("Appearance");
+        panel.action("Theme",library.data.optString("theme","System"),()->chooseSetting(3));
+        panel.action("Page text size",library.data.optInt("textZoom",100)+"%",()->chooseSetting(1));
+        panel.section("Privacy and security");
+        panel.action("PIN protection",library.hasPin()?"On · Library encrypted":"Off · Library not encrypted",this::protection);
+        panel.action("Secure DNS","Android Private DNS",this::privateDns);
+        panel.section("Developer tools");
+        panel.action("WebView inspection",webInspection?"Enabled for this session":"Off",this::toggleWebInspection);
+        panel.show();
+    }
+
+    private void chooseSetting(int index){
             if(index==3){
                 String[] themes={"System","Light","Dark"};
                 int current=Arrays.asList(themes).indexOf(library.data.optString("theme","System"));
@@ -377,7 +431,6 @@ public class Browser extends Activity {
                     } catch(JSONException error){throw new IllegalStateException(error);}
                     save();settings();
                 }).setNegativeButton("Cancel",null).show();
-        }).setNegativeButton("Done",null).show();
     }
 
     private void privateDns() {
@@ -470,6 +523,7 @@ public class Browser extends Activity {
 
     private WebView create(String url) {
         WebView page = new WebView(this); tabs.add(page);
+        if(split!=null)split.owner(active).pages.add(page);
         WebSettings settings = page.getSettings();
         settings.setTextZoom(library.data.optInt("textZoom",100));
         settings.setJavaScriptEnabled(true); settings.setDomStorageEnabled(true);
@@ -586,61 +640,125 @@ public class Browser extends Activity {
         callback.onCustomViewHidden(); callback = null;
     }
 
-    private void detachSplit() {
+    private void releasePanes(){
         if(split==null)return;
-        split.first.onPause();split.second.onPause();split.layout.removeAllViews();stage.removeView(split.layout);split=null;
+        for(TabGroup group:split.groups())group.shown.onPause();
+        split.release();stage.removeAllViews();
     }
 
-    private void showSplit(WebView first,WebView second,boolean stacked,float ratio,WebView selected){
-        detachSplit();
+    private void detachSplit(){releasePanes();split=null;}
+
+    private View paneView(TabGroup node){
+        if(node.first!=null){
+            node.divider=new SplitPane(paneView(node.first),paneView(node.second),node.stacked,node.ratio,this::save);
+            return node.divider.layout;
+        }
+        node.frame=new FrameLayout(this){
+            @Override public boolean dispatchTouchEvent(MotionEvent event){
+                if(event.getActionMasked()==MotionEvent.ACTION_DOWN&&active!=node.shown)focusPane(node.shown);
+                return super.dispatchTouchEvent(event);
+            }
+        };
+        int edge=dp(2);node.frame.setPadding(edge,edge,edge,edge);
+        node.frame.addView(node.shown,-1,-1);node.shown.onResume();
+        return node.frame;
+    }
+
+    private void renderSplit(WebView selected){
+        hideSuggestions();address.clearFocus();home=null;
         if(active!=null)active.onPause();
-        stage.removeAllViews();home=null;
-        split=new SplitPane(first,second,stacked,ratio,page->{if(active!=page)focusPane(page);},this::save);
-        stage.addView(split.layout,-1,-1);first.onResume();second.onResume();focusPane(selected);
+        stage.removeAllViews();stage.addView(paneView(split),-1,-1);focusPane(selected);
     }
 
     private void focusPane(WebView page){
-        active=page;page.requestFocus();address.setText(tabUrl(page));
+        hideSuggestions();address.clearFocus();active=page;page.requestFocus();address.setText(tabUrl(page));
+        for(TabGroup group:split.groups())group.frame.setBackgroundColor(group.shown==page?(chrome.dark?Chrome.MINT:0xff09675e):chrome.paper());
         progress.setProgress(page.getProgress()==100?0:page.getProgress());
         count.setText(String.valueOf(tabs.size()));
-        count.setContentDescription("Open tabs: "+tabs.size()+", active pane "+(split.first==page?1:2));
+        count.setContentDescription("Open tabs: "+tabs.size()+", active group: "+split.owner(page).name);
         save();
     }
 
+    private void removeFromGroup(TabGroup group,WebView page){
+        group.pages.remove(page);
+        if(group.pages.isEmpty())split=split.replace(group,null);
+        else if(group.shown==page)group.shown=group.pages.iterator().next();
+    }
+
+    private void displayGroups(WebView page){
+        if(split.first==null){split=null;select(page);}
+        else renderSplit(page);
+    }
+
+    private void divide(WebView page,WebView other,boolean stacked){
+        if(split!=null&&split.groups().size()>=4){toast("Four groups maximum");return;}
+        View bounds=split==null?stage:split.owner(page).frame;
+        if(stacked?bounds.getHeight()<dp(268):bounds.getWidth()<dp(332)){
+            toast("Not enough space. Rotate the device or resize the pane.");return;
+        }
+        if(other==null)other=create(tabUrl(page));
+        if(split==null){split=new TabGroup(page,"Group 1");split.pages.addAll(tabs);}
+        releasePanes();
+        TabGroup group=split.owner(page);group.shown=page;group.pages.remove(other);
+        Set<String> names=new HashSet<>();for(TabGroup item:split.groups())names.add(item.name);
+        int number=1;while(names.contains("Group "+number))number++;
+        split=split.replace(group,new TabGroup(group,new TabGroup(other,"Group "+number),stacked));
+        renderSplit(other);
+    }
+
     private void splitMenu(WebView page){
-        if(split!=null && (page==split.first||page==split.second)){
-            dialog=sheet().setTitle("Split view").setItems(new String[]{"Side by side","Top and bottom","Swap panes","Exit split view","Resize panes"},(box,which)->{
-                if(which==4){
-                    dialog=sheet().setTitle("Pane sizes").setItems(new String[]{"One third / two thirds","Equal sizes","Two thirds / one third"},
-                        (sizes,index)->{split.resize(new float[]{1f/3,.5f,2f/3}[index]);save();}).show();return;
-                }
-                if(which==3){detachSplit();select(page);return;}
-                if(which==2)showSplit(split.second,split.first,split.stacked,1-split.ratio,page);
-                else showSplit(split.first,split.second,which==1,split.ratio,page);
-            }).show();return;
+        select(page);
+        Panel panel=new Panel("Split view");
+        TabGroup group=split==null?null:split.owner(page);
+        if(web(tabUrl(page))&&(split==null||split.groups().size()<4)){
+            panel.section("Split this page");
+            panel.action("Top and bottom","Open the same address below",()->divide(page,null,true));
+            panel.action("Side by side","Open the same address on the right",()->divide(page,null,false));
+            ArrayList<WebView> candidates=new ArrayList<>();ArrayList<String> titles=new ArrayList<>();
+            for(WebView other:tabs)if(other!=page&&web(tabUrl(other))&&(group==null||group.pages.contains(other))){
+                candidates.add(other);titles.add(library.field(tabUrl(other),"title",tabUrl(other)));
+            }
+            if(!candidates.isEmpty())panel.action("Use another tab",null,()->{
+                dialog=sheet().setTitle("Choose a tab").setItems(titles.toArray(new String[0]),(box,index)->{
+                    dialog=sheet().setTitle("Layout").setItems(new String[]{"Top and bottom","Side by side"},
+                        (choice,which)->divide(page,candidates.get(index),which==0)).show();
+                }).show();
+            });
+        }else if(split==null){toast("Open a page before splitting");return;}
+        if(group!=null){
+            TabGroup parent=split.parent(group);
+            panel.section(group.name+" · "+split.groups().size()+" of 4 groups");
+            panel.action("Rename group",null,()->renameGroup(group));
+            panel.action(parent.stacked?"Switch to side by side":"Switch to top and bottom",null,()->{
+                releasePanes();parent.stacked=!parent.stacked;renderSplit(page);
+            });
+            panel.action("Swap panes",null,()->{
+                releasePanes();TabGroup previous=parent.first;parent.first=parent.second;parent.second=previous;
+                parent.ratio=1-parent.ratio;renderSplit(page);
+            });
+            panel.action("Resize panes",null,()->dialog=sheet().setTitle("Pane sizes").setItems(
+                new String[]{"One third / two thirds","Equal sizes","Two thirds / one third"},
+                (sizes,index)->{parent.divider.resize(new float[]{1f/3,.5f,2f/3}[index]);save();}).show());
+            panel.action("Exit split view","Keep all tabs",()->{detachSplit();select(page);});
         }
-        if(!web(tabUrl(page))){toast("Open a page before splitting");return;}
-        ArrayList<WebView> candidates=new ArrayList<>();ArrayList<String> titles=new ArrayList<>();
-        for(WebView other:tabs)if(other!=page&&web(tabUrl(other))){
-            candidates.add(other);titles.add(library.field(tabUrl(other),"title",tabUrl(other)));
-        }
-        if(candidates.isEmpty()){toast("Open a second page in another tab first");return;}
-        dialog=sheet().setTitle("Choose another tab").setItems(titles.toArray(new String[0]),(box,index)->{
-            WebView other=candidates.get(index);
-            dialog=sheet().setTitle("Split view").setItems(new String[]{"Side by side","Top and bottom"},
-                (choice,which)->showSplit(page,other,which==1,.5f,page)).show();
+        panel.show();
+    }
+
+    private void renameGroup(TabGroup group){
+        EditText input=new EditText(this);input.setSingleLine();input.setText(group.name);input.selectAll();
+        input.setTextColor(chrome.foreground());input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
+        dialog=sheet().setTitle("Rename group").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Save",(box,which)->{
+            String name=input.getText().toString().trim();if(!name.isEmpty())group.name=name;
+            focusPane(active);listTabs();
         }).show();
     }
 
     private void select(WebView page) {
         hideSuggestions();address.clearFocus();
         if(split!=null){
-            if(page==split.first||page==split.second){focusPane(page);return;}
-            if(web(tabUrl(page))){
-                showSplit(active==split.first?page:split.first,active==split.second?page:split.second,split.stacked,split.ratio,page);
-                return;
-            }
-            detachSplit();
+            TabGroup group=split.owner(page);
+            if(group.shown==page){focusPane(page);return;}
+            releasePanes();group.shown=page;group.folded=false;renderSplit(page);return;
         }
         if (active != null && active != page) active.onPause();
         stage.removeAllViews(); active = page; stage.addView(page,-1,-1); page.onResume();
@@ -667,8 +785,7 @@ public class Browser extends Activity {
         JSONArray urls = new JSONArray(), pins=new JSONArray();
         for (WebView page : tabs) { urls.put(tabUrl(page));pins.put(pinned.contains(page)); }
         try { library.data.put("tabs",urls).put("pinned",pins).put("index",tabs.indexOf(active))
-            .put("firstPane",split==null?-1:tabs.indexOf(split.first)).put("secondPane",split==null?-1:tabs.indexOf(split.second))
-            .put("stacked",split!=null&&split.stacked).put("ratio",split==null?.5:split.ratio); }
+            .put("firstPane",-1).put("secondPane",-1).put("layout",split==null?null:split.encode(tabs)); }
         catch (JSONException error) { throw new IllegalStateException(error); }
         library.save();
     }
@@ -683,31 +800,42 @@ public class Browser extends Activity {
             closed.addFirst(url);
             if(closed.size()>20)closed.removeLast();
         }
-        WebView survivor=null;
-        if(split!=null&&(split.first==page||split.second==page)){
-            survivor=split.first==page?split.second:split.first;detachSplit();
-        }
         tabs.remove(index);appTabs.remove(page);pinned.remove(page);desktopTabs.remove(page);restoring.remove(page);
-        if(survivor!=null)select(survivor);
+        if(split!=null){
+            TabGroup group=split.owner(page);releasePanes();removeFromGroup(group,page);
+            WebView next=active!=page?active:group.pages.isEmpty()?split.groups().get(0).shown:group.shown;
+            displayGroups(next);
+        }
         else if(page==active)select(tabs.isEmpty()?create(""):tabs.get(Math.min(index,tabs.size()-1)));
         page.destroy();
     }
 
     private void tabActions(WebView page) {
-        String[] choices={pinned.contains(page)?"Unpin tab":"Pin tab","Duplicate tab","Close other unpinned tabs","Close tab","Split view"};
-        dialog=sheet().setTitle("Tab actions").setItems(choices,(box,index)->{
+        ArrayList<String> choices=new ArrayList<>(Arrays.asList(pinned.contains(page)?"Unpin tab":"Pin tab","Duplicate tab",
+            split==null?"Close other unpinned tabs":"Close other unpinned tabs in group","Close tab","Split view"));
+        TabGroup source=split==null?null:split.owner(page);
+        if(source!=null)choices.add("Move to group");
+        dialog=sheet().setTitle("Tab actions").setItems(choices.toArray(new String[0]),(box,index)->{
             switch(index){
                 case 0:
                     if(!pinned.remove(page))pinned.add(page);
                     tabs.sort(Comparator.comparing(tab->!pinned.contains(tab)));
                     break;
-                case 1: select(create(tabUrl(page)));return;
+                case 1: select(page);select(create(tabUrl(page)));return;
                 case 2:
                     select(page);
-                    for(WebView other:new ArrayList<>(tabs))if(other!=page&&!pinned.contains(other))closeTab(other);
+                    for(WebView other:new ArrayList<>(tabs))if(other!=page&&!pinned.contains(other)&&(source==null||source.pages.contains(other)))closeTab(other);
                     break;
                 case 3: closeTab(page);break;
                 case 4: splitMenu(page);return;
+                case 5:
+                    List<TabGroup> targets=split.groups();targets.remove(source);
+                    String[] names=new String[targets.size()];
+                    for(int item=0;item<names.length;item++)names[item]=targets.get(item).name;
+                    dialog=sheet().setTitle("Move to group").setItems(names,(picker,item)->{
+                        TabGroup target=targets.get(item);releasePanes();removeFromGroup(source,page);
+                        target.pages.add(page);target.shown=page;target.folded=false;displayGroups(page);
+                    }).show();return;
             }
             select(active);listTabs();
         }).setNegativeButton("Cancel",null).show();
@@ -744,23 +872,38 @@ public class Browser extends Activity {
         TextView empty=chrome.text("Nothing to show",16,chrome.foreground()); empty.setGravity(Gravity.CENTER);
         column.addView(empty,new LinearLayout.LayoutParams(-1,0,1)); rows.setEmptyView(empty);
         ArrayList<Integer> indices=new ArrayList<>();
+        List<TabGroup> groups=tabList&&split!=null?split.groups():Collections.emptyList();
         BaseAdapter adapter=new BaseAdapter(){
             public int getCount(){return indices.size();}
             public Integer getItem(int position){return indices.get(position);}
             public long getItemId(int position){return getItem(position);}
             public View getView(int position,View recycled,ViewGroup parent){
-                int index=getItem(position); String url=entries.optString(index);
+                int index=getItem(position);
+                if(index<0){
+                    TabGroup group=groups.get(-index-1);
+                    LinearLayout headerRow=new LinearLayout(Browser.this);
+                    TextView label=chrome.text((group.folded?"▸  ":"▾  ")+group.name+" · "+group.pages.size(),16,chrome.dark?Chrome.MINT:0xff09675e);
+                    label.setSingleLine();label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    label.setContentDescription((group.folded?"Expand ":"Collapse ")+group.name+", "+group.pages.size()+" tabs");
+                    label.setFocusable(true);label.setOnClickListener(view->{group.folded=!group.folded;save();filter.setText("");});
+                    headerRow.addView(label,new LinearLayout.LayoutParams(0,dp(48),1));
+                    TextView rename=chrome.action("Edit","Rename "+group.name,()->{dialog.dismiss();renameGroup(group);});
+                    rename.setTextSize(14);rename.setTextColor(chrome.foreground());headerRow.addView(rename,dp(54),dp(48));
+                    return headerRow;
+                }
+                String url=entries.optString(index);
                 boolean current=tabList && tabs.get(index)==active;
                 String host=Uri.parse(url).getHost(); if(host==null)host="Quietfin";
                 String title=library.field(url,"title",url.isEmpty()?"New tab":host);
                 if(name.equals("saved")) title=library.field(url,"label",title);
                 LinearLayout row=new LinearLayout(Browser.this); row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setBackground(chrome.shape(current?(chrome.dark?0xff27534f:0xffd5f6eb):chrome.card(),18)); row.setPadding(dp(12),dp(12),0,dp(12));
+                int ink=current?(chrome.dark?Chrome.INK:Color.WHITE):chrome.foreground();
+                row.setBackground(chrome.shape(current?(chrome.dark?Chrome.MINT:0xff09675e):chrome.card(),18)); row.setPadding(dp(12),dp(12),0,dp(12));
                 row.addView(chrome.siteIcon(library,url,host),dp(34),dp(34));
                 LinearLayout info=new LinearLayout(Browser.this); info.setOrientation(LinearLayout.VERTICAL); info.setPadding(dp(10),0,0,0);
-                TextView heading=chrome.text(title,15,chrome.foreground()); heading.setMaxLines(2); heading.setEllipsize(android.text.TextUtils.TruncateAt.END); info.addView(heading);
+                TextView heading=chrome.text(title,15,ink); heading.setMaxLines(2); heading.setEllipsize(android.text.TextUtils.TruncateAt.END); info.addView(heading);
                 boolean fixed=tabList&&pinned.contains(tabs.get(index));
-                TextView meta=chrome.text((fixed?"Pinned · ":"")+(current?"Active · ":"")+host,13,chrome.secondary()); meta.setSingleLine(); info.addView(meta);
+                TextView meta=chrome.text((fixed?"Pinned · ":"")+(current?"Active · ":"")+host,13,current?ink:chrome.secondary()); meta.setSingleLine(); info.addView(meta);
                 if(history) info.addView(chrome.text(times.optLong(index)==0?"Date unknown":java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,java.text.DateFormat.SHORT).format(new Date(times.optLong(index))),12,chrome.secondary()));
                 row.addView(info,new LinearLayout.LayoutParams(0,-2,1));
                 row.setOnClickListener(view->{dialog.dismiss();if(tabList)select(tabs.get(index));else browse(url);});
@@ -769,7 +912,7 @@ public class Browser extends Activity {
                     Runnable actions=()->{dialog.dismiss();tabActions(page);};
                     row.setOnLongClickListener(view->{actions.run();return true;});
                     TextView more=chrome.action("⋮","Tab actions: "+title,actions);
-                    more.setTextColor(chrome.foreground());row.addView(more,dp(48),dp(48));
+                    more.setTextColor(ink);row.addView(more,dp(48),dp(48));
                 }
                 if(name.equals("saved")){
                     TextView edit=chrome.action("Edit","Edit bookmark",()->{dialog.dismiss();editBookmark(url);});
@@ -785,7 +928,7 @@ public class Browser extends Activity {
                     }
                     list(name);
                 });
-                remove.setTextColor(chrome.foreground());row.addView(remove,dp(48),dp(48));return row;
+                remove.setTextColor(ink);row.addView(remove,dp(48),dp(48));return row;
             }
         };
         rows.setAdapter(adapter);
@@ -794,6 +937,13 @@ public class Browser extends Activity {
             public void onTextChanged(CharSequence text,int start,int before,int count){}
             public void afterTextChanged(android.text.Editable text){
                 indices.clear();String query=text.toString().toLowerCase(Locale.ROOT);
+                if(!groups.isEmpty()&&query.isEmpty()){
+                    for(int item=0;item<groups.size();item++){
+                        TabGroup group=groups.get(item);indices.add(-item-1);
+                        if(!group.folded)for(int index=0;index<tabs.size();index++)if(group.pages.contains(tabs.get(index)))indices.add(index);
+                    }
+                    adapter.notifyDataSetChanged();return;
+                }
                 for(int offset=0;offset<entries.length();offset++){
                     int index=tabList?offset:entries.length()-offset-1;String url=entries.optString(index);
                     if((url+" "+library.field(url,"title","")+" "+library.field(url,"label","")).toLowerCase(Locale.ROOT).contains(query))indices.add(index);
@@ -874,41 +1024,39 @@ public class Browser extends Activity {
 
     private void menu() {
         hideSuggestions();
-        String[] labels = {"Back", "Forward", "Reload", "☆   Add / remove bookmark", "Bookmarks", "History", library.hasPin()?"Lock":"Browse as guest", "Open in another browser", desktopTabs.contains(active)?"Use mobile site":"Request desktop site", "Settings", "Downloads", "Split view", "Install web app…", "Installed web apps"};
-        dialog = sheet().setItems(labels, (box,index)->{
-            switch(index) {
-                case 0: if (active.canGoBack()) active.goBack(); break;
-                case 1: if (active.canGoForward()) active.goForward(); break;
-                case 2: active.reload(); break;
-                case 3:
-                    if (!web(active.getUrl())) return;
-                    JSONArray saved = library.data.optJSONArray("saved");
-                    for (int item=0;item<saved.length();item++) if (saved.optString(item).equals(active.getUrl())) {
-                        saved.remove(item); library.update(active.getUrl(),"label",null); save(); toast("Removed"); return;
-                    }
-                    saved.put(active.getUrl()); save(); toast("Saved"); break;
-                case 4: list("saved"); break;
-                case 5: list("history"); break;
-                case 8: toggleDesktop(); break;
-                case 9: settings(); break;
-                case 10: dialog=new Downloads(this,chrome).show();break;
-                case 11: splitMenu(active);break;
-                case 12: installApp();break;
-                case 13: appList();break;
-                case 7:
-                    if (!web(active.getUrl())) return;
-                    Intent external = new Intent(Intent.ACTION_VIEW, Uri.parse(active.getUrl()));
+        Panel panel=new Panel("More options");
+        panel.compact=root.getWidth()>=dp(340)&&getResources().getConfiguration().fontScale<=1.3f;
+        panel.section("Browser");
+        panel.action("Settings",null,this::settings);
+        panel.action(library.hasPin()?"Lock":"Browse as guest",null,()->{if(library.hasPin())lock();else startActivity(new Intent(this,Guest.class));});
+        if(split!=null||web(tabUrl(active)))panel.action("Split view",null,()->splitMenu(active));
+        panel.section("Library");
+        panel.action("Bookmarks",null,()->list("saved"));panel.action("History",null,()->list("history"));
+        panel.action("Downloads",null,()->dialog=new Downloads(this,chrome).show());
+        panel.action("Installed web apps",null,this::appList);
+        String url=active.getUrl();
+        if(web(url)){
+            panel.section("This page");
+            JSONArray saved=library.data.optJSONArray("saved");
+            int found=-1;
+            for(int item=0;item<saved.length();item++)if(saved.optString(item).equals(url)){found=item;break;}
+            int bookmark=found;
+            panel.action(bookmark<0?"Add bookmark":"Remove bookmark",null,()->{
+                if(bookmark>=0){saved.remove(bookmark);library.update(url,"label",null);toast("Removed");}
+                else{saved.put(url);toast("Saved");}save();
+            });
+            panel.action("Reload",null,active::reload);
+            panel.action(desktopTabs.contains(active)?"Use mobile site":"Request desktop site",null,this::toggleDesktop);
+            if(WebApps.secure(url))panel.action("Install web app…",null,this::installApp);
+            panel.action("Open in another browser",null,()->{
+                    Intent external = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
                     external.addCategory(Intent.CATEGORY_BROWSABLE);
                     Intent chooser = Intent.createChooser(external,"Open in another browser");
                     chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,new ComponentName[]{getComponentName()});
-                    startActivity(chooser); break;
-                case 6: if(library.hasPin())lock();else startActivity(new Intent(this,Guest.class));break;
-            }
-        }).show();
-        Window sheet = dialog.getWindow();
-        sheet.setGravity(Gravity.BOTTOM);
-        sheet.setBackgroundDrawable(chrome.shape(chrome.card(),26));
-        sheet.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+                    startActivity(chooser);
+            });
+        }
+        panel.show();
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
@@ -949,7 +1097,7 @@ public class Browser extends Activity {
         else {
             setWebInspection(false);
             if(dialog!=null)dialog.dismiss();
-            if(split!=null){split.first.onPause();split.second.onPause();}
+            if(split!=null){for(TabGroup group:split.groups())group.shown.onPause();}
             else if(active!=null)active.onPause();
         }
         super.onPause();
@@ -960,7 +1108,7 @@ public class Browser extends Activity {
         if (active == null) return;
         if (web(pending)) { select(create(pending)); pending=null; }
         openPendingApp();
-        if(split!=null){split.first.onResume();split.second.onResume();}
+        if(split!=null){for(TabGroup group:split.groups())group.shown.onResume();}
         else active.onResume();
     }
     @Override protected void onDestroy() {

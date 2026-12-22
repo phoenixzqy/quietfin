@@ -1,28 +1,18 @@
 package app.quietfin;
 
 import android.view.*;
-import android.webkit.WebView;
 import android.widget.*;
-import java.util.function.Consumer;
 
 final class SplitPane {
     final LinearLayout layout;
-    final WebView first, second;
+    final View first, second;
     final boolean stacked;
     private final TextView divider;
     float ratio;
 
-    SplitPane(WebView first, WebView second, boolean stacked, float ratio, Consumer<WebView> activate, Runnable save) {
+    SplitPane(View first, View second, boolean stacked, float ratio, Runnable save) {
         this.first=first; this.second=second; this.stacked=stacked;
-        layout=new LinearLayout(first.getContext()){
-            @Override public boolean dispatchTouchEvent(MotionEvent event){
-                if(event.getActionMasked()==MotionEvent.ACTION_DOWN){
-                    if(first.getRight()>event.getX()&&first.getBottom()>event.getY())activate.accept(first);
-                    else if(second.getLeft()<=event.getX()&&second.getTop()<=event.getY())activate.accept(second);
-                }
-                return super.dispatchTouchEvent(event);
-            }
-        };
+        layout=new LinearLayout(first.getContext());
         layout.setOrientation(stacked?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
         int grip=Math.round(28*layout.getResources().getDisplayMetrics().density);
         layout.addView(first);
