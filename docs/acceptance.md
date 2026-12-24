@@ -1,5 +1,7 @@
 # Release gates
 
+Bookmark folders: open an existing profile and check unfiled bookmarks. Create two folders, move and filter bookmarks, rename a folder, then restart and verify assignments. Check desktop Saved and Android Bookmarks, including search, JSON export, duplicate names and Guest isolation. Deleting a folder must keep its bookmarks unfiled. Removing and re-adding a bookmark must not restore a stale folder.
+
 Windows chrome: check native minimize, maximize, restore, Snap Layouts and close in the top row, without a second title bar. Check dragging and double-clicking empty space in both tab orientations, at minimum width and after changing DPI or theme. On desktop, open Saved over a web page, filter, navigate with arrows, open a result and verify Escape, outside click, lock and Guest dismiss the panel. Check the star still toggles the current bookmark.
 
 New tab: choose a search engine, open a new tab and compare its search destination with the address bar. Visit several pages on the same host and check the shortcut opens the most recent page. Try changing wallpapers and restarting. Confirm clearing history removes shortcuts and Guest displays no personal sites. Check both desktop tab orientations and Android portrait and landscape.

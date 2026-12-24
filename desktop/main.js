@@ -31,9 +31,9 @@ function toggleSaved(anchor){
   const [width,height]=win.getContentSize(),top=profile.vertical?44:84
   const right=Number.isFinite(anchor)?Math.round(anchor):width-8
   savedPanel.setBounds({x:Math.max(0,Math.min(width-368,right-360)),y:top,width:360,height:Math.min(height-top-8,480,124+Math.max(1,profile.bookmarks.length)*52)})
-  const entries=profile.bookmarks.filter(web).map(url=>({url,title:profile.details?.[url]?.label||profile.details?.[url]?.title||new URL(url).host}))
+  const entries=profile.bookmarks.filter(web).map(url=>({url,folder:profile.details?.[url]?.folder||'',title:profile.details?.[url]?.label||profile.details?.[url]?.title||new URL(url).host}))
   savedPanel.setVisible(true);savedPanel.webContents.focus()
-  savedPanel.webContents.send('saved-list',entries,darkChrome());win.webContents.send('saved-state',true)
+  savedPanel.webContents.send('saved-list',entries,darkChrome(),profile.folders||[]);win.webContents.send('saved-state',true)
 }
 function dismissSites(){
   if(!results.length)return
@@ -686,10 +686,35 @@ function action(name,value){
       if(tab.url){
         if(profile.bookmarks.includes(tab.url)){
           profile.bookmarks=profile.bookmarks.filter(item=>item!==tab.url)
-          if(profile.details?.[tab.url])delete profile.details[tab.url].label
+          delete profile.details?.[tab.url]?.label;delete profile.details?.[tab.url]?.folder
         }else profile.bookmarks.unshift(tab.url)
       }
       break
+    case 'folder':{
+      if(tab.internal!=='bookmarks'||typeof value?.name!=='string')return
+      const folders=profile.folders??=[]
+      const name=value.name.trim().slice(0,60),previous=value.previous
+      if(previous&&!folders.includes(previous))return
+      if(value.remove!==true&&(!name||folders.some(folder=>folder!==previous&&folder.toLowerCase()===name.toLowerCase())))return notice('Enter a unique folder name.')
+      if(!previous){if(!value.remove)folders.push(name);break}
+      folders.splice(folders.indexOf(previous),1,...(value.remove?[]:[name]))
+      for(const url of profile.bookmarks){
+        const detail=profile.details?.[url]
+        if(detail?.folder!==previous)continue
+        if(value.remove)delete detail.folder
+        else detail.folder=name
+      }
+      break
+    }
+    case 'move-bookmark':{
+      if(tab.internal!=='bookmarks'||!profile.bookmarks.includes(value?.url))return
+      if(value.folder!==''&&!profile.folders?.includes(value.folder))return
+      profile.details??={}
+      const detail=profile.details[value.url]??={}
+      if(value.folder)detail.folder=value.folder
+      else delete detail.folder
+      break
+    }
     case 'rename':
       if(profile.bookmarks.includes(value.url)){
         profile.details??={};profile.details[value.url]={...profile.details[value.url],label:value.label.trim().slice(0,160)}
@@ -701,7 +726,7 @@ function action(name,value){
       if(key==='history'&&profile.details?.[value.url]){
         delete profile.details[value.url].visited;delete profile.details[value.url].visits
       }
-      if(key==='bookmarks'&&profile.details?.[value.url])delete profile.details[value.url].label
+      if(key==='bookmarks'){delete profile.details?.[value.url]?.label;delete profile.details?.[value.url]?.folder}
       break
     }
     case 'clear':

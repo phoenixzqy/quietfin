@@ -247,3 +247,9 @@ progress{accent-color:var(--brand)}
 .transfer-controls{display:flex;gap:4px;flex-wrap:wrap}
 .download-list button{color:var(--brand);background:var(--page);font-weight:550}
 .download-list button:hover{background:#81949c25}
+.folder-editor{display:flex;align-items:center;gap:8px;flex-basis:100%}
+.folders:has(form)>:not(form){display:none}
+.folders select,.entry select{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:8px;max-width:100%;font:inherit}
+.entry select{max-width:30%}
+.entry:has(select){flex-wrap:wrap}
+.entry:has(select) .open{min-width:min(130px,100%)}

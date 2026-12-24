@@ -884,14 +884,62 @@ public class Browser extends Activity {
         }).setNegativeButton("Cancel",null).show();
     }
 
+    private ArrayList<String> bookmarkFolders(){
+        ArrayList<String> names=new ArrayList<>();
+        JSONArray folders=library.data.optJSONArray("folders");
+        if(folders!=null)for(int index=0;index<folders.length();index++)names.add(folders.optString(index));
+        return names;
+    }
+
+    private void editFolder(String previous,boolean remove){
+        EditText input=new EditText(this);input.setSingleLine();input.setHint("Folder name");
+        input.setTextColor(chrome.foreground());input.setHintTextColor(chrome.secondary());
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(60)});
+        input.setText(previous);input.selectAll();
+        AlertDialog.Builder builder=sheet().setTitle(remove?"Delete folder?":previous.isEmpty()?"New folder":"Rename folder");
+        if(remove)builder.setMessage("Bookmarks in “"+previous+"” will become unfiled.");else builder.setView(input);
+        dialog=builder.setNegativeButton("Cancel",(box,which)->list("saved")).setPositiveButton(remove?"Delete":"Save",(box,which)->{
+            String name=input.getText().toString().trim();
+            ArrayList<String> folders=bookmarkFolders();
+            if(!remove&&(name.isEmpty()||folders.stream().anyMatch(item->!item.equals(previous)&&item.equalsIgnoreCase(name)))){
+                toast("Enter a unique folder name");editFolder(previous,false);return;
+            }
+            if(previous.isEmpty())folders.add(name);
+            else{
+                if(remove)folders.remove(previous);else folders.set(folders.indexOf(previous),name);
+                JSONArray saved=library.data.optJSONArray("saved");
+                for(int index=0;index<saved.length();index++){
+                    String url=saved.optString(index);
+                    if(previous.equals(library.field(url,"folder","")))library.update(url,"folder",remove?null:name);
+                }
+            }
+            try{library.data.put("folders",new JSONArray(folders));}catch(JSONException error){throw new IllegalStateException(error);}
+            save();list("saved");
+        }).show();
+    }
+
+    private Spinner folderPicker(boolean all){
+        ArrayList<String> names=bookmarkFolders();
+        names.replaceAll(name->"Folder: "+name);names.add(0,"Unfiled");if(all)names.add(0,"All saved");
+        Spinner picker=new Spinner(new ContextThemeWrapper(this,chrome.dialogTheme()));
+        picker.setContentDescription("Bookmark folder");
+        ArrayAdapter<String> adapter=new ArrayAdapter<>(picker.getContext(),android.R.layout.simple_spinner_item,names);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);picker.setAdapter(adapter);
+        return picker;
+    }
+
     private void editBookmark(String url) {
         EditText title = new EditText(this); title.setSingleLine(); title.setSelectAllOnFocus(true);
         title.setText(library.field(url,"label",library.field(url,"title",Uri.parse(url).getHost())));
         title.setTextColor(chrome.foreground());
-        dialog = sheet().setTitle("Edit bookmark").setMessage(url).setView(title)
+        LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);fields.addView(title);
+        Spinner picker=folderPicker(false);fields.addView(picker,-1,dp(48));
+        ArrayList<String> folders=bookmarkFolders();picker.setSelection(folders.indexOf(library.field(url,"folder",""))+1);
+        dialog = sheet().setTitle("Edit bookmark").setMessage(url).setView(fields)
             .setNegativeButton("Cancel",null).setPositiveButton("Save",(box,which)->{
                 String label=title.getText().toString().trim();
                 library.update(url,"label",label.isEmpty()?null:label.substring(0,Math.min(160,label.length())));
+                int selected=picker.getSelectedItemPosition();library.update(url,"folder",selected>0?folders.get(selected-1):null);
                 save(); if (home!=null) select(active); list("saved");
             }).show();
     }
@@ -910,6 +958,20 @@ public class Browser extends Activity {
         filter.setTextColor(chrome.foreground());filter.setHintTextColor(chrome.secondary());
         filter.setBackground(chrome.shape(chrome.card(),18)); filter.setPadding(dp(14),0,dp(14),0); filter.setTextSize(15);
         column.addView(filter,-1,dp(48));
+        boolean bookmarks=name.equals("saved");
+        ArrayList<String> folders=bookmarks?bookmarkFolders():new ArrayList<>();
+        Spinner picker=bookmarks?folderPicker(true):null;
+        if(bookmarks){
+            LinearLayout bar=new LinearLayout(this);bar.addView(picker,new LinearLayout.LayoutParams(0,dp(48),1));
+            TextView actions=chrome.action("Folders","Manage folders",()->{
+                int selected=picker.getSelectedItemPosition();dialog.dismiss();
+                if(selected<2){editFolder("",false);return;}
+                String folder=folders.get(selected-2);
+                dialog=sheet().setTitle(folder).setItems(new String[]{"New folder","Rename folder","Delete folder"},
+                    (box,which)->editFolder(which==0?"":folder,which==2)).show();
+            });
+            actions.setTextColor(chrome.highlight());actions.setTextSize(15);bar.addView(actions,dp(86),dp(48));column.addView(bar);
+        }
         ListView rows=new ListView(this); rows.setDivider(null); rows.setDividerHeight(dp(6)); rows.setPadding(0,dp(12),0,dp(12));
         column.addView(rows,new LinearLayout.LayoutParams(-1,0,1));
         TextView empty=chrome.text("Nothing to show",16,chrome.foreground()); empty.setGravity(Gravity.CENTER);
@@ -946,7 +1008,8 @@ public class Browser extends Activity {
                 LinearLayout info=new LinearLayout(Browser.this); info.setOrientation(LinearLayout.VERTICAL); info.setPadding(dp(10),0,0,0);
                 TextView heading=chrome.text(title,15,ink); heading.setMaxLines(2); heading.setEllipsize(android.text.TextUtils.TruncateAt.END); info.addView(heading);
                 boolean fixed=tabList&&pinned.contains(tabs.get(index));
-                TextView meta=chrome.text((fixed?"Pinned · ":"")+(current?"Active · ":"")+host,13,current?ink:chrome.secondary()); meta.setSingleLine(); info.addView(meta);
+                String folder=bookmarks?library.field(url,"folder",""):"";
+                TextView meta=chrome.text((folder.isEmpty()?"":folder+" · ")+(fixed?"Pinned · ":"")+(current?"Active · ":"")+host,13,current?ink:chrome.secondary()); meta.setSingleLine(); info.addView(meta);
                 if(history) info.addView(chrome.text(times.optLong(index)==0?"Date unknown":java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,java.text.DateFormat.SHORT).format(new Date(times.optLong(index))),12,chrome.secondary()));
                 row.addView(info,new LinearLayout.LayoutParams(0,-2,1));
                 row.setOnClickListener(view->{dialog.dismiss();if(tabList)select(tabs.get(index));else browse(url);});
@@ -966,7 +1029,7 @@ public class Browser extends Activity {
                     if(tabList){
                         closeTab(tabs.get(index));select(active);
                     }else{
-                        entries.remove(index);if(history)times.remove(index);else library.update(url,"label",null);
+                        entries.remove(index);if(history)times.remove(index);else{library.update(url,"label",null);library.update(url,"folder",null);}
                         save();if(home!=null)select(active);
                     }
                     list(name);
@@ -989,7 +1052,10 @@ public class Browser extends Activity {
                 }
                 for(int offset=0;offset<entries.length();offset++){
                     int index=tabList?offset:entries.length()-offset-1;String url=entries.optString(index);
-                    if((url+" "+library.field(url,"title","")+" "+library.field(url,"label","")).toLowerCase(Locale.ROOT).contains(query))indices.add(index);
+                    String folder=bookmarks?library.field(url,"folder",""):"";
+                    int selected=bookmarks?picker.getSelectedItemPosition():0;
+                    if(selected>0&&!folder.equals(selected==1?"":folders.get(selected-2)))continue;
+                    if((url+" "+library.field(url,"title","")+" "+library.field(url,"label","")+" "+folder).toLowerCase(Locale.ROOT).contains(query))indices.add(index);
                 }
                 adapter.notifyDataSetChanged();
             }
@@ -998,7 +1064,13 @@ public class Browser extends Activity {
             if(!closed.isEmpty())column.addView(button("Reopen closed tab",()->{dialog.dismiss();select(create(closed.removeFirst()));}));
             column.addView(button("＋ New tab",()->{dialog.dismiss();newTab();}));
         }
-        if(name.equals("saved"))column.addView(button("Export JSON",()->{dialog.dismiss();exportBookmarks();}));
+        if(bookmarks){
+            picker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+                public void onItemSelected(AdapterView<?> parent,View view,int position,long id){filter.setText(filter.getText().toString());}
+                public void onNothingSelected(AdapterView<?> parent){}
+            });
+            column.addView(button("Export JSON",()->{dialog.dismiss();exportBookmarks();}));
+        }
         if(history)column.addView(button("Clear history",()->{
             dialog.dismiss();dialog=sheet().setTitle("Clear all history?")
                 .setMessage("Your tabs, bookmarks and website logins stay intact.")
@@ -1022,7 +1094,7 @@ public class Browser extends Activity {
             for(int index=saved.length()-1;index>=0;index--){
                 String url=saved.getString(index);
                 String title=library.field(url,"label",library.field(url,"title",Uri.parse(url).getHost()));
-                entries.put(new JSONObject().put("title",title).put("url",url));
+                entries.put(new JSONObject().put("title",title).put("url",url).put("folder",library.field(url,"folder",null)));
             }
             output.setText(entries.toString(2));
         }catch(JSONException error){toast("Cannot export bookmarks");return;}
@@ -1085,7 +1157,7 @@ public class Browser extends Activity {
             for(int item=0;item<saved.length();item++)if(saved.optString(item).equals(url)){found=item;break;}
             int bookmark=found;
             panel.action(bookmark<0?"Add bookmark":"Remove bookmark",null,()->{
-                if(bookmark>=0){saved.remove(bookmark);library.update(url,"label",null);toast("Removed");}
+                if(bookmark>=0){saved.remove(bookmark);library.update(url,"label",null);library.update(url,"folder",null);toast("Removed");}
                 else{saved.put(url);toast("Saved");}save();
             });
             panel.action("Reload",null,active::reload);

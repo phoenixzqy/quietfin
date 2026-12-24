@@ -23,6 +23,12 @@ New tabs use the address bar's search engine. On Android, tap the search box to 
 - Android tabs: Tap the tab count, then tap a group name to fold its list or **Edit** to rename it. Search includes folded groups. Long-press a tab or tap its **⋮** to pin, duplicate, move or close tabs. Reopen the last 20 closed web pages until lock or history clearing. With a hardware keyboard, use Ctrl+L/T/W/R/H/J/comma for the address bar, new tab, close, reload, history, downloads and settings. Ctrl+Shift+T reopens a closed page; Ctrl+Tab and Ctrl+Shift+Tab cycle tabs.
 - Video: open a standard HTML video fullscreen. Double-tap the outer 30% to skip 15 seconds on supported players. Android requests orientation based on media dimensions. Embedded players, live streams, DRM and OS rotation policies can limit this.
 
+## Bookmark folders
+
+On desktop, open **Saved → Manage saved → New folder**. Move a bookmark with its folder selector. Select a folder to rename or delete it. The toolbar panel can also filter by folder. On Android, use **Bookmarks → Folders** to create a folder and **Edit** on a bookmark to move it. Select a folder before opening **Folders** to rename or delete it.
+
+Folders are single-level and local to the profile. Existing and newly starred bookmarks start in **Unfiled**. Deleting a folder keeps its bookmarks there. JSON exports include an optional `folder` name on each filed bookmark, not empty folders.
+
 ## Desktop keyboard navigation
 
 Open the Saved toolbar button or press Ctrl/Cmd+Shift+O to search bookmarks. Use the arrow keys and Enter to open a result, Escape to close, or Manage saved to edit the library. The address bar star still saves or removes the current page.

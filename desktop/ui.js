@@ -329,7 +329,28 @@ function library(state,items){
   const tools=element(items,'div','','tools')
   const search=element(tools,'input','');search.type='search';search.placeholder='Filter by title or address';search.value=query
   search.setAttribute('aria-label',search.placeholder)
-  if(key==='bookmarks')button(tools,'Export JSON',()=>send('export'))
+  const folders=state.folders||[]
+  let filter
+  if(key==='bookmarks'){
+    button(tools,'Export JSON',()=>send('export'))
+    const bar=element(items,'div','','tools folders')
+    filter=element(bar,'select');filter.setAttribute('aria-label','Bookmark folder')
+    filter.add(new Option('All saved',''));filter.add(new Option('Unfiled',''))
+    for(const folder of folders)filter.add(new Option(`Folder: ${folder}`,folder))
+    function edit(previous='',remove=false){
+      const form=element(bar,'form','','folder-editor')
+      const input=element(form,'input');input.placeholder='Folder name';input.value=previous;input.maxLength=60;input.required=true
+      if(remove){input.hidden=true;element(form,'span',`Delete “${previous}”? Its bookmarks will become unfiled.`)}
+      button(form,remove?'Delete folder':'Save')
+      button(form,'Cancel',()=>form.remove()).type='button'
+      form.onsubmit=event=>{event.preventDefault();send('folder',{previous,name:input.value,remove})}
+      if(!remove)input.select()
+    }
+    button(bar,'New folder',()=>edit())
+    const rename=button(bar,'Rename',()=>edit(filter.value)),remove=button(bar,'Delete',()=>edit(filter.value,true))
+    rename.hidden=remove.hidden=true
+    filter.onchange=()=>{rename.hidden=remove.hidden=!filter.value;draw()}
+  }
   if(history&&urls.length)button(tools,'Clear history',()=>clearDialog.showModal())
   if(isTabs)addIcon(button(tools,'New tab',()=>send('new')),'add')
   const rows=element(items,'div','','rows')
@@ -338,7 +359,9 @@ function library(state,items){
     urls.forEach((url,index)=>{
       const detail=state.details?.[url]||{},host=url?new URL(url).hostname:'Quietfin'
       const title=isTabs?state.titles[index]:(!history&&detail.label)||detail.title||host
-      if(!`${title} ${url}`.toLowerCase().includes(query.toLowerCase()))return
+      const folder=filter?detail.folder||'':''
+      if(filter?.selectedIndex>0&&filter.value!==folder)return
+      if(!`${title} ${url} ${folder}`.toLowerCase().includes(query.toLowerCase()))return
       const date=history&&detail.visited?new Date(detail.visited):null
       const group=date?date.toLocaleDateString(undefined,{dateStyle:'full'}):'Earlier · date unknown'
       if(history&&group!==day){element(rows,'h3',group);day=group}
@@ -347,6 +370,12 @@ function library(state,items){
       element(open,'strong',title);element(open,'small',host+(url?new URL(url).pathname:''))
       if(date)element(row,'time',date.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}))
       if(isTabs&&index===state.index)element(row,'small','Active')
+      if(filter&&folders.length){
+        const move=element(row,'select');move.setAttribute('aria-label',`Move ${title} to folder`)
+        move.add(new Option('Unfiled',''))
+        for(const name of folders)move.add(new Option(name,name))
+        move.value=folder;move.onchange=()=>send('move-bookmark',{url,folder:move.value})
+      }
       if(!history&&!isTabs)button(row,'Edit',()=>{
         const field=element(row,'input','');field.value=title;field.maxLength=160;open.replaceWith(field)
         while(field.nextSibling)field.nextSibling.remove()
@@ -624,7 +653,7 @@ function drawState(state){
   if(state.panel==='export'){
     button(items,'← Bookmarks',()=>send('bookmarks'))
     const output=element(items,'textarea','');output.readOnly=true
-    output.value=JSON.stringify(state.bookmarks.map(url=>({title:state.details?.[url]?.label||state.details?.[url]?.title||new URL(url).hostname,url})),null,2)
+    output.value=JSON.stringify(state.bookmarks.map(url=>({title:state.details?.[url]?.label||state.details?.[url]?.title||new URL(url).hostname,url,folder:state.details?.[url]?.folder})),null,2)
     button(items,'Copy JSON',async event=>{const control=event.currentTarget;output.select();try{await navigator.clipboard.writeText(output.value);control.textContent='Copied'}catch{control.textContent='Press Ctrl/Cmd+C'}});return
   }
   if(state.panel==='apps'){
