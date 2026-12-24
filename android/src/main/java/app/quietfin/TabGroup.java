@@ -39,6 +39,10 @@ final class TabGroup {
         first=first.replace(target,next);second=second.replace(target,next);
         return first==null?second:second==null?first:this;
     }
+    void applyTheme(Chrome chrome){
+        if(divider==null)return;
+        divider.applyTheme(chrome);first.applyTheme(chrome);second.applyTheme(chrome);
+    }
     void release(){
         if(first==null){if(frame!=null)frame.removeAllViews();frame=null;return;}
         if(divider!=null){ratio=divider.ratio;divider.layout.removeAllViews();divider=null;}

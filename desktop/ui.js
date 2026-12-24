@@ -1,11 +1,31 @@
 const find=selector=>document.querySelector(selector)
 const send=browserUI.send,address=find('#address')
+const symbols={
+  add:'M12 4v16M4 12h16',close:'M5 5l14 14M19 5 5 19',go:'M4 12h16m-7-7 7 7-7 7',
+  star:'M12 2l3 6.5 7 1-5 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5-5 7-1Z',
+  edit:'M4 16L16 4l4 4L8 20H4Zm9-9 4 4',left:'M15 5l-7 7 7 7',right:'M9 5l7 7-7 7',
+  up:'M5 15l7-7 7 7',down:'M5 9l7 7 7-7'
+}
+function addIcon(control,name){
+  const namespace='http://www.w3.org/2000/svg'
+  const svg=document.createElementNS(namespace,'svg'),path=document.createElementNS(namespace,'path')
+  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.classList.add('symbol')
+  path.setAttribute('d',symbols[name]);svg.append(path);control.prepend(svg)
+}
+addIcon(find('[data-action=new]'),'add')
+addIcon(find('[data-action=star]'),'star')
 function button(parent,text,click){
   const node=document.createElement('button');node.textContent=text;node.onclick=click;parent.append(node);return node
 }
 for(const node of document.querySelectorAll('[data-action]'))node.onclick=()=>send(node.dataset.action)
 const more=find('[data-action=more]')
 document.body.classList.toggle('mac',browserUI.mac)
+document.body.classList.toggle('windows',browserUI.windows)
+const savedList=find('[data-action=saved-list]')
+if(browserUI.mac)savedList.title='Saved (Cmd+Shift+O)'
+savedList.onmousedown=event=>event.preventDefault()
+savedList.onclick=()=>send('saved-list',savedList.getBoundingClientRect().right)
+browserUI.savedState(open=>savedList.setAttribute('aria-expanded',String(open)))
 const rail=find('.tab-strip'),pinSidebar=find('[data-action=sidebar-pin]')
 const isRail=location.hash==='#rail'
 document.body.classList.toggle('rail-view',isRail)
@@ -311,7 +331,7 @@ function library(state,items){
   search.setAttribute('aria-label',search.placeholder)
   if(key==='bookmarks')button(tools,'Export JSON',()=>send('export'))
   if(history&&urls.length)button(tools,'Clear history',()=>clearDialog.showModal())
-  if(isTabs)button(tools,'＋ New tab',()=>send('new'))
+  if(isTabs)addIcon(button(tools,'New tab',()=>send('new')),'add')
   const rows=element(items,'div','','rows')
   function draw(){
     rows.replaceChildren();let day=''
@@ -334,7 +354,8 @@ function library(state,items){
         button(row,'Save',save);button(row,'Cancel',draw);field.select()
         field.onkeydown=event=>{if(event.key==='Enter')save();if(event.key==='Escape')draw()}
       })
-      const remove=button(row,'×',()=>isTabs?send('close',index):send('remove',{key,url}))
+      const remove=button(row,'',()=>isTabs?send('close',index):send('remove',{key,url}))
+      addIcon(remove,'close');remove.className='remove'
       remove.title=isTabs?'Close tab':'Remove';remove.setAttribute('aria-label',`${remove.title}: ${title}`)
     })
     if(!rows.childElementCount)element(rows,'p',query?'No matches':history?'No visits yet.':'Use ☆ in the address bar to save a page.')
@@ -348,9 +369,9 @@ function groupLabel(parent,state,group,name,folded){
   const fold=button(label,'',()=>send('group-options',{group,folded:!folded}))
   fold.className='fold';fold.title=`${folded?'Expand':'Collapse'} ${name}`
   fold.setAttribute('aria-expanded',String(!folded))
-  element(fold,'span',folded?'▸':'▾')
+  addIcon(fold,folded?'right':'down')
   element(fold,'span',name,'caption')
-  const edit=button(label,'✎',()=>{
+  const edit=button(label,'',()=>{
     const input=element(label,'input','','group-name')
     input.maxLength=40;input.value=name;input.setAttribute('aria-label','Group name')
     fold.hidden=edit.hidden=true
@@ -370,7 +391,7 @@ function groupLabel(parent,state,group,name,folded){
     }
     input.focus();input.select()
   })
-  edit.className='edit-group';edit.title=`Rename ${name}`
+  addIcon(edit,'edit');edit.className='edit-group';edit.title=`Rename ${name}`
 }
 function updateArrows(){
   const row=find('.tab-row.expanded')
@@ -394,9 +415,10 @@ function drawTabs(state){
   const fragment=document.createDocumentFragment()
   const row=element(fragment,'div','','tab-row expanded')
   const arrow=direction=>{
-    const control=button(row,isRail?(direction<0?'⌃':'⌄'):(direction<0?'‹':'›'),()=>{
+    const control=button(row,'',()=>{
       list.scrollBy({[isRail?'top':'left']:direction*Math.max(36,list[isRail?'clientHeight':'clientWidth']*.8),behavior:'smooth'})
     })
+    addIcon(control,isRail?(direction<0?'up':'down'):(direction<0?'left':'right'))
     control.className='scroll-tabs';control.hidden=true
     control.title=direction<0?'Previous tabs':'Next tabs'
   }
@@ -430,7 +452,8 @@ function drawTabs(state){
       favicon(select,state.urls[index],isRail?{icon:state.tabIcons[index]}:state.details?.[state.urls[index]])
       element(select,'span',title,'caption')
       if(options?.muted)element(select,'span','Muted','muted')
-      const close=button(item,'×',()=>send('close-id',state.ids[index]));close.title='Close tab';close.tabIndex=-1;close.setAttribute('aria-label',`Close tab: ${title}`)
+      const close=button(item,'',()=>send('close-id',state.ids[index]));close.title='Close tab';close.tabIndex=-1;close.setAttribute('aria-label',`Close tab: ${title}`)
+      addIcon(close,'close')
       if(index===state.index){item.classList.add('selected');select.setAttribute('aria-current','true')}
       if(state.split?.selected.includes(index))item.classList.add('visible')
     })
@@ -465,7 +488,7 @@ function newTabPage(parent,state){
   const form=element(center,'form','','start-search')
   const input=element(form,'input');input.type='search';input.autocomplete='off'
   input.placeholder=`Search ${state.engine||'DuckDuckGo'} or enter address`;input.setAttribute('aria-label',input.placeholder)
-  button(form,'→').setAttribute('aria-label','Go')
+  const go=button(form,'');addIcon(go,'go');go.setAttribute('aria-label','Go')
   form.onsubmit=event=>{event.preventDefault();if(input.value.trim())send('go',input.value)}
   const sites=element(center,'div','','frequent')
   for(const {host,url} of frequentSites(state)){
@@ -557,7 +580,6 @@ function drawState(state){
         else if(!state.urls[index])element(pane,'span',state.tabOptions[index].internal?'Select this group to view the page.':'Select this group and enter an address.')
       }
     }
-    find('[data-action=star]').textContent=state.bookmarks.includes(state.url)?'★':'☆'
     find('[data-action=star]').setAttribute('aria-pressed',String(state.bookmarks.includes(state.url)))
     const install=find('#install-app')
     install.hidden=!state.canInstall

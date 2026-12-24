@@ -1,10 +1,40 @@
-const {app,BrowserWindow,WebContentsView,ipcMain,session,Menu,powerMonitor,nativeImage,dialog,clipboard} = require('electron')
+const {app,BrowserWindow,WebContentsView,ipcMain,session,Menu,powerMonitor,nativeImage,dialog,clipboard,nativeTheme} = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 const {web,destination,engines,derive,seal,open} = require('./core')
 const configureNetwork=require('./network')
 const visitedSites=require('./suggestions')
-let dropdown,results=[],highlight=-1
+let dropdown,savedPanel,results=[],highlight=-1
+const windows=process.platform==='win32'
+const darkChrome=()=>profile?.theme==='Dark'||(!profile?.theme||profile.theme==='System')&&nativeTheme.shouldUseDarkColors
+function caption(){
+  const vertical=!!profile?.vertical,dark=darkChrome()
+  return {color:dark?(vertical?'#071b46':'#020929'):(vertical?'#f3f5ff':'#e3e9ff'),symbolColor:dark?'#f8f8ff':'#102049',height:vertical?44:40}
+}
+let lastCaption=''
+function syncCaption(){
+  if(!windows||!win||win.isDestroyed())return
+  const next=caption()
+  if(lastCaption===next.color)return
+  win.setTitleBarOverlay(next);lastCaption=next.color
+}
+function hideSaved(){
+  if(!savedPanel?.getVisible())return
+  savedPanel.setVisible(false)
+  savedPanel.webContents.send('saved-list',null)
+  win.webContents.send('saved-state',false)
+}
+function toggleSaved(anchor){
+  if(!profile||guest||fullscreen)return
+  if(savedPanel.getVisible())return hideSaved()
+  dismissSites()
+  const [width,height]=win.getContentSize(),top=profile.vertical?44:84
+  const right=Number.isFinite(anchor)?Math.round(anchor):width-8
+  savedPanel.setBounds({x:Math.max(0,Math.min(width-368,right-360)),y:top,width:360,height:Math.min(height-top-8,480,124+Math.max(1,profile.bookmarks.length)*52)})
+  const entries=profile.bookmarks.filter(web).map(url=>({url,title:profile.details?.[url]?.label||profile.details?.[url]?.title||new URL(url).host}))
+  savedPanel.setVisible(true);savedPanel.webContents.focus()
+  savedPanel.webContents.send('saved-list',entries,darkChrome());win.webContents.send('saved-state',true)
+}
 function dismissSites(){
   if(!results.length)return
   results=[];highlight=-1
@@ -102,6 +132,7 @@ function layout(){
 }
 function render(message=''){
   if(win.isDestroyed())return
+  syncCaption()
   layout()
   if(!profile){
     sidebar.webContents.send('state',{locked:true})
@@ -119,6 +150,7 @@ function render(message=''){
     url:current()?.url})
 }
 function activate(tab){
+  hideSaved()
   dismissSites()
   profile.index=tabs.indexOf(tab)
   shown[tab.group]=tab
@@ -466,6 +498,7 @@ function closeTab(closing){
 }
 function endSession(){
   if(!profile)return
+  hideSaved()
   dismissSites()
   save();secret?.key.fill(0);secret=profile=null
   configureNetwork(app,'system')
@@ -551,6 +584,7 @@ function action(name,value){
     return
   }
   if(guest&&!['go','lock','back','next','reload'].includes(name))return
+  if(name==='saved-list')return toggleSaved(value)
   if(name==='suggest')return suggestSites(value)
   if(name==='dismiss-sites')return dismissSites()
   if(name==='submit-address'){
@@ -629,8 +663,12 @@ function action(name,value){
     case 'split':{
       const next=panes.divide(split??0,tab.group,value,workspace())
       if(!next)return render()
+      const siblings=tabs.filter(other=>other.group===tab.group)
+      const index=siblings.indexOf(tab)
+      shown[tab.group]=siblings[index+1]||siblings[index-1]||create('',false,tab.group)
       split=next.tree
-      activate(create(web(tab.url)?tab.url:'',false,next.id));break
+      tab.group=next.id
+      activate(tab);break
     }
     case 'move-group':if(split&&groupOrder().includes(value)){tab.group=value;orderTabs();activate(tab);syncGroups()}break
     case 'merge-groups':orderTabs();activate(tab);mergeGroups();orderTabs();activate(tab);break
@@ -702,6 +740,9 @@ function shortcut(event,input){
       event.preventDefault();focusRegion('address');return
     }
     if(!guest&&!input.alt&&(input.control||input.meta)){
+      if(input.shift&&input.key.toLowerCase()==='o'){
+        event.preventDefault();if(!input.isAutoRepeat)toggleSaved();return
+      }
       const cycle=input.control&&input.key==='Tab'
       const digit=!input.shift&&/^[1-9]$/.test(input.key)
       if(cycle||digit){
@@ -741,6 +782,7 @@ app.whenReady().then(()=>{
   Menu.setApplicationMenu(process.platform==='darwin'?Menu.buildFromTemplate([{role:'appMenu'},{role:'editMenu'}]):null)
   win=new BrowserWindow({width:1180,height:820,minWidth:740,minHeight:400,title:'Quietfin',icon:path.join(__dirname,'../assets/fin.png'),
     ...(process.platform==='darwin'?{titleBarStyle:'hiddenInset',trafficLightPosition:{x:14,y:14}}:{}),
+    ...(windows?{titleBarStyle:'hidden',titleBarOverlay:caption()}:{}),
     webPreferences:{preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true,devTools:false}})
   downloads=require('./downloads')(sites,win,()=>guest?null:profile,save,notice)
   ipcMain.on('menu-icons',(event,images)=>{
@@ -777,12 +819,26 @@ app.whenReady().then(()=>{
     action('remove',{key:'history',url})
     focusRegion('refresh-sites')
   })
-  win.on('blur',dismissSites)
-  win.on('resize',()=>{dismissSites();layout()})
+  savedPanel=new WebContentsView({webPreferences:{preload:path.join(__dirname,'saved-preload.js'),sandbox:true,contextIsolation:true,nodeIntegration:false,devTools:false}})
+  savedPanel.setVisible(false);win.contentView.addChildView(savedPanel)
+  const saved=savedPanel.webContents
+  saved.on('will-navigate',event=>event.preventDefault())
+  saved.setWindowOpenHandler(()=>({action:'deny'}))
+  saved.on('blur',hideSaved)
+  ipcMain.on('saved-command',(event,command,url)=>{
+    if(event.senderFrame!==saved.mainFrame||!savedPanel.getVisible()||!profile||guest)return
+    hideSaved()
+    if(command==='open'&&profile.bookmarks.includes(url)&&web(url)){action('go',url);focusRegion('page')}
+    else if(command==='manage')action('bookmarks')
+    else win.webContents.focus()
+  })
+  nativeTheme.on('updated',syncCaption)
+  win.on('blur',()=>{hideSaved();dismissSites()})
+  win.on('resize',()=>{hideSaved();dismissSites();layout()})
   win.on('minimize',lock)
   powerMonitor.on('lock-screen',lock)
   win.on('close',endSession)
-  win.on('closed',()=>{if(!rail.isDestroyed())rail.close();dropdown.webContents?.close();app.quit()})
+  win.on('closed',()=>{nativeTheme.off('updated',syncCaption);if(!saved.isDestroyed())saved.close();if(!rail.isDestroyed())rail.close();dropdown.webContents?.close();app.quit()})
   const chromeFile=path.join(__dirname,'index.html')
-  Promise.all([win.loadFile(chromeFile),rail.loadFile(chromeFile,{hash:'rail'}),dropdown.webContents.loadFile(path.join(__dirname,'suggestions.html'))]).then(start)
+  Promise.all([win.loadFile(chromeFile),rail.loadFile(chromeFile,{hash:'rail'}),dropdown.webContents.loadFile(path.join(__dirname,'suggestions.html')),saved.loadFile(path.join(__dirname,'saved.html'))]).then(start)
 })

@@ -39,12 +39,15 @@ final class SplitPane {
         };
         divider.setGravity(Gravity.CENTER);
         divider.setText(stacked?"━":"┃");
-        divider.setBackgroundColor(Chrome.INK);divider.setTextColor(Chrome.MINT);
         divider.setContentDescription("Resize panes. Tap to reset to equal sizes.");
         divider.setFocusable(true);
         divider.setOnClickListener(view->{resize(.5f);save.run();});
         layout.addView(divider,stacked?-1:grip,stacked?grip:-1);
         layout.addView(second);resize(ratio);
+    }
+
+    void applyTheme(Chrome chrome){
+        divider.setBackgroundColor(chrome.dark?Chrome.NAVY:0xffe3e9ff);divider.setTextColor(chrome.highlight());
     }
 
     void resize(float value){

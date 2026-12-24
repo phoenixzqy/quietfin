@@ -11,7 +11,7 @@ ipcRenderer.on('matches',(_,rows,selected,dark)=>{
     const heading=document.createElement('strong'),address=document.createElement('small')
     heading.textContent=title;address.textContent=url
     const remove=document.createElement('button')
-    remove.textContent='×';remove.title='Remove from history'
+    remove.title='Remove from history'
     remove.setAttribute('aria-label',`Remove from history: ${title}`)
     remove.onmousedown=event=>{event.stopPropagation();event.preventDefault()}
     remove.onclick=()=>ipcRenderer.send('remove-site',url)

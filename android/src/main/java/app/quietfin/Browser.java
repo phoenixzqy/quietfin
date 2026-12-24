@@ -30,7 +30,7 @@ public class Browser extends Activity {
     private TabGroup split;
     private EditText address;
     private ScrollView suggestions;
-    private TextView count;
+    private TextView count,plus,reload,back,forward,more;
     private Chrome chrome;
     private View home;
     private ProgressBar progress;
@@ -57,7 +57,7 @@ public class Browser extends Activity {
         } catch (IOException error) { throw new IllegalStateException(error); }
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xff092d39);
+        root.setBackgroundColor(Chrome.MIDNIGHT);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
             return insets;
@@ -89,7 +89,7 @@ public class Browser extends Activity {
     private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
     private Button button(String label, Runnable task) {
         Button button = new Button(this);
-        button.setText(label); button.setTextColor(0xff092d39); button.setBackgroundColor(0xff4ee6bf);
+        button.setText(label); button.setTextColor(chrome.dark?Chrome.MIDNIGHT:Chrome.INK); button.setBackgroundColor(Chrome.CORAL);
         button.setOnClickListener(view -> task.run());
         return button;
     }
@@ -105,7 +105,7 @@ public class Browser extends Activity {
         if (stage != null) stage.removeAllViews();
         for (WebView page : tabs) page.destroy();
         tabs.clear(); appTabs.clear(); pinned.clear(); closed.clear(); desktopTabs.clear(); restoring.clear(); root.removeAllViews();
-        stage=null;home=null;address=null;dialog=null;
+        stage=null;home=null;address=null;dialog=null;progress=null;plus=reload=back=forward=more=count=null;
     }
 
     private void lock() {
@@ -118,7 +118,7 @@ public class Browser extends Activity {
         gate.addView(icon, -1, dp(100));
         boolean setup=!library.hasPin(), migrate=setup&&library.protectedMode();
         gate.addView(chrome.text(setup?"Set your PIN":"Unlock Quietfin",26,Color.WHITE),-1,dp(64));
-        gate.addView(chrome.text(setup?"Choose 6–12 digits. There is no recovery.":"Enter your PIN to open your profile.",14,Chrome.MINT));
+        gate.addView(chrome.text(setup?"Choose 6–12 digits. There is no recovery.":"Enter your PIN to open your profile.",14,Chrome.PEACH));
         EditText previous=passwordField();previous.setHint("Previous library password");
         if(migrate)gate.addView(previous);
         EditText pin=passwordField(), repeat=passwordField();
@@ -126,7 +126,7 @@ public class Browser extends Activity {
         pin.setHint(setup?"New PIN":"PIN");repeat.setHint("Confirm PIN");gate.addView(pin);if(setup)gate.addView(repeat);
         String hint=library.hint();
         CheckBox consent=new CheckBox(this);consent.setChecked(!hint.isEmpty());
-        consent.setTextColor(Color.WHITE);consent.setButtonTintList(android.content.res.ColorStateList.valueOf(Chrome.MINT));
+        consent.setTextColor(Color.WHITE);consent.setButtonTintList(android.content.res.ColorStateList.valueOf(Chrome.PEACH));
         consent.setText("Let anyone at this screen see the first and last digits after I unlock.");
         gate.addView(consent);
         gate.addView(button(setup?"Set PIN and open":"Unlock",()->{
@@ -135,7 +135,7 @@ public class Browser extends Activity {
             unlock(value,previous.getText().toString(),consent.isChecked());
         }));
         if(!hint.isEmpty()){
-            TextView toggle=chrome.text("Forgot PIN?",16,Chrome.MINT);toggle.setGravity(Gravity.CENTER);
+            TextView toggle=chrome.text("Forgot PIN?",16,Chrome.PEACH);toggle.setGravity(Gravity.CENTER);
             toggle.setOnClickListener(view->toggle.setText(toggle.getText().equals("Forgot PIN?")?
                 "First: "+hint.charAt(0)+" · Last: "+hint.charAt(1)+"   Hide hint":"Forgot PIN?"));
             gate.addView(toggle,-1,dp(52));
@@ -166,9 +166,9 @@ public class Browser extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setPadding(dp(12),dp(6),dp(6),dp(6)); bar.setGravity(Gravity.CENTER_VERTICAL);
         address = new EditText(this); address.setSingleLine(); address.setSelectAllOnFocus(true);
-        address.setTextColor(Color.WHITE); address.setHintTextColor(0xffc5ddd9); updateSearchHint();
+        updateSearchHint();
         address.setSaveEnabled(false);
-        address.setBackground(chrome.shape(0xff204652,24)); address.setPadding(dp(18),0,dp(16),0); address.setTextSize(16);
+        address.setPadding(dp(18),0,dp(16),0); address.setTextSize(16);
         address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         address.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         address.setOnFocusChangeListener((field,focused)->{
@@ -191,19 +191,17 @@ public class Browser extends Activity {
             return true;
         });
         bar.addView(address, new LinearLayout.LayoutParams(0, dp(48), 1));
-        bar.addView(chrome.action("↻","Reload",()->active.reload()),dp(50),dp(48)); root.addView(bar);
+        reload=chrome.action("↻","Reload",()->active.reload());bar.addView(reload,dp(50),dp(48)); root.addView(bar);
         progress = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(Chrome.MINT));
         root.addView(progress,-1,dp(2));
         stage = new FrameLayout(this); stage.setBackgroundColor(chrome.paper());
         root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout dock = new LinearLayout(this); dock.setPadding(dp(8),dp(4),dp(8),dp(4));
-        chrome.add(dock,chrome.action("←","Back",this::onBackPressed));
-        chrome.add(dock,chrome.action("→","Forward",()->{if(active.canGoForward())active.goForward();}));
-        TextView plus = chrome.action("＋","New tab",this::newTab);
-        plus.setTextColor(Chrome.INK); plus.setBackground(chrome.shape(Chrome.MINT,26)); chrome.add(dock,plus);
+        back=chrome.action("←","Back",this::onBackPressed);chrome.add(dock,back);
+        forward=chrome.action("→","Forward",()->{if(active.canGoForward())active.goForward();});chrome.add(dock,forward);
+        plus=chrome.action("＋","New tab",this::newTab);chrome.add(dock,plus);
         count = chrome.action("1","Tabs",this::listTabs); count.setTextSize(17); chrome.add(dock,count);
-        chrome.add(dock,chrome.action("•••","More options",this::menu)); root.addView(dock);
+        more=chrome.action("•••","More options",this::menu);chrome.add(dock,more);root.addView(dock);styleToolbar();
         JSONArray urls = library.data.optJSONArray("tabs");
         JSONArray pins = library.data.optJSONArray("pinned");
         for (int index=0; index<urls.length(); index++) {
@@ -311,14 +309,26 @@ public class Browser extends Activity {
 
     private AlertDialog.Builder sheet() { return new AlertDialog.Builder(this,chrome.dialogTheme()); }
 
+    private void styleToolbar(){
+        for(TextView control:new TextView[]{back,forward,reload,more,count,address})control.setTextColor(chrome.foreground());
+        address.setBackground(chrome.shape(chrome.card(),24));
+        address.setHintTextColor(chrome.secondary());
+        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(Chrome.CORAL));
+        plus.setTextColor(chrome.dark?Chrome.MIDNIGHT:Chrome.INK);plus.setBackground(chrome.shape(Chrome.CORAL,26));
+    }
+
     private void applyTheme() {
         String mode=library.data.optString("theme","System");
         int night=getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
         chrome.dark=mode.equals("Dark") || (mode.equals("System") && night==android.content.res.Configuration.UI_MODE_NIGHT_YES);
-        root.setBackgroundColor(chrome.dark?0xff0e171b:Chrome.INK);
+        root.setBackgroundColor(chrome.dark?Chrome.MIDNIGHT:0xffe3e9ff);
+        int bars=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        int flags=viewport.getSystemUiVisibility();
+        viewport.setSystemUiVisibility(chrome.dark?flags&~bars:flags|bars);
+        if(plus!=null)styleToolbar();
         if(stage!=null)stage.setBackgroundColor(chrome.paper());
         if(home!=null)select(active);
-        else if(split!=null)focusPane(active);
+        else if(split!=null){split.applyTheme(chrome);focusPane(active);}
     }
 
     private void protection() {
@@ -360,13 +370,13 @@ public class Browser extends Activity {
         }
         void section(String name){
             pair=null;
-            TextView label=chrome.text(name,14,chrome.dark?Chrome.MINT:0xff09675e);
+            TextView label=chrome.text(name,14,chrome.highlight());
             label.setAccessibilityHeading(true);label.setPadding(dp(4),dp(14),0,dp(6));column.addView(label);
         }
         void action(String name,String detail,Runnable task){
             LinearLayout row=new LinearLayout(Browser.this);row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(dp(14),dp(9),dp(14),dp(9));row.setMinimumHeight(dp(50));row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x4457e6c0),chrome.shape(chrome.card(),14),null));
+            row.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(chrome.ripple()),chrome.shape(chrome.card(),14),null));
             row.addView(chrome.text(name,16,chrome.foreground()));
             if(detail!=null)row.addView(chrome.text(detail,13,chrome.secondary()));
             row.setFocusable(true);row.setOnClickListener(view->{dialog.dismiss();task.run();});
@@ -651,6 +661,7 @@ public class Browser extends Activity {
     private View paneView(TabGroup node){
         if(node.first!=null){
             node.divider=new SplitPane(paneView(node.first),paneView(node.second),node.stacked,node.ratio,this::save);
+            node.divider.applyTheme(chrome);
             return node.divider.layout;
         }
         node.frame=new FrameLayout(this){
@@ -672,7 +683,9 @@ public class Browser extends Activity {
 
     private void focusPane(WebView page){
         hideSuggestions();address.clearFocus();active=page;page.requestFocus();address.setText(tabUrl(page));
-        for(TabGroup group:split.groups())group.frame.setBackgroundColor(group.shown==page?(chrome.dark?Chrome.MINT:0xff09675e):chrome.paper());
+        for(TabGroup group:split.groups()){
+            group.frame.setBackgroundColor(group.shown==page?chrome.highlight():chrome.paper());
+        }
         progress.setProgress(page.getProgress()==100?0:page.getProgress());
         count.setText(String.valueOf(tabs.size()));
         count.setContentDescription("Open tabs: "+tabs.size()+", active group: "+split.owner(page).name);
@@ -696,14 +709,23 @@ public class Browser extends Activity {
         if(stacked?bounds.getHeight()<dp(268):bounds.getWidth()<dp(332)){
             toast("Not enough space. Rotate the device or resize the pane.");return;
         }
-        if(other==null)other=create(tabUrl(page));
         if(split==null){split=new TabGroup(page,"Group 1");split.pages.addAll(tabs);}
+        TabGroup group=split.owner(page);
+        WebView moved=other==null?page:other;
+        if(!group.pages.contains(moved))return;
+        if(group.pages.size()==1)create("");
         releasePanes();
-        TabGroup group=split.owner(page);group.shown=page;group.pages.remove(other);
+        if(group.shown==moved){
+            ArrayList<WebView> siblings=new ArrayList<>();
+            for(WebView tab:tabs)if(group.pages.contains(tab))siblings.add(tab);
+            int index=siblings.indexOf(moved);
+            group.shown=siblings.get(index+1<siblings.size()?index+1:index-1);
+        }
+        group.pages.remove(moved);
         Set<String> names=new HashSet<>();for(TabGroup item:split.groups())names.add(item.name);
         int number=1;while(names.contains("Group "+number))number++;
-        split=split.replace(group,new TabGroup(group,new TabGroup(other,"Group "+number),stacked));
-        renderSplit(other);
+        split=split.replace(group,new TabGroup(group,new TabGroup(moved,"Group "+number),stacked));
+        renderSplit(moved);
     }
 
     private void splitMenu(WebView page){
@@ -712,8 +734,8 @@ public class Browser extends Activity {
         TabGroup group=split==null?null:split.owner(page);
         if(web(tabUrl(page))&&(split==null||split.groups().size()<4)){
             panel.section("Split this page");
-            panel.action("Top and bottom","Open the same address below",()->divide(page,null,true));
-            panel.action("Side by side","Open the same address on the right",()->divide(page,null,false));
+            panel.action("Top and bottom","Move this tab below",()->divide(page,null,true));
+            panel.action("Side by side","Move this tab to the right",()->divide(page,null,false));
             ArrayList<WebView> candidates=new ArrayList<>();ArrayList<String> titles=new ArrayList<>();
             for(WebView other:tabs)if(other!=page&&web(tabUrl(other))&&(group==null||group.pages.contains(other))){
                 candidates.add(other);titles.add(library.field(tabUrl(other),"title",tabUrl(other)));
@@ -785,7 +807,7 @@ public class Browser extends Activity {
                 int choice=index;
                 ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 image.setPadding(dp(4),dp(4),dp(4),dp(4));image.setContentDescription(names[index]);image.setFocusable(true);
-                if(library.data.optInt("wallpaper",0)==index)image.setBackgroundColor(Chrome.MINT);
+                if(library.data.optInt("wallpaper",0)==index)image.setBackgroundColor(Chrome.CORAL);
                 image.setImageBitmap(chrome.wallpaper(choice,8));
                 image.setOnClickListener(view->{
                     try{library.data.put("wallpaper",choice);}catch(JSONException error){throw new IllegalStateException(error);}
@@ -903,7 +925,7 @@ public class Browser extends Activity {
                 if(index<0){
                     TabGroup group=groups.get(-index-1);
                     LinearLayout headerRow=new LinearLayout(Browser.this);
-                    TextView label=chrome.text((group.folded?"▸  ":"▾  ")+group.name+" · "+group.pages.size(),16,chrome.dark?Chrome.MINT:0xff09675e);
+                    TextView label=chrome.text((group.folded?"▸  ":"▾  ")+group.name+" · "+group.pages.size(),16,chrome.highlight());
                     label.setSingleLine();label.setEllipsize(android.text.TextUtils.TruncateAt.END);
                     label.setContentDescription((group.folded?"Expand ":"Collapse ")+group.name+", "+group.pages.size()+" tabs");
                     label.setFocusable(true);label.setOnClickListener(view->{group.folded=!group.folded;save();filter.setText("");});
@@ -918,8 +940,8 @@ public class Browser extends Activity {
                 String title=library.field(url,"title",url.isEmpty()?"New tab":host);
                 if(name.equals("saved")) title=library.field(url,"label",title);
                 LinearLayout row=new LinearLayout(Browser.this); row.setGravity(Gravity.CENTER_VERTICAL);
-                int ink=current?(chrome.dark?Chrome.INK:Color.WHITE):chrome.foreground();
-                row.setBackground(chrome.shape(current?(chrome.dark?Chrome.MINT:0xff09675e):chrome.card(),18)); row.setPadding(dp(12),dp(12),0,dp(12));
+                int ink=current?Color.WHITE:chrome.foreground();
+                row.setBackground(current?chrome.selectedTab():chrome.shape(chrome.card(),18)); row.setPadding(dp(12),dp(12),0,dp(12));
                 row.addView(chrome.siteIcon(library,url,host),dp(34),dp(34));
                 LinearLayout info=new LinearLayout(Browser.this); info.setOrientation(LinearLayout.VERTICAL); info.setPadding(dp(10),0,0,0);
                 TextView heading=chrome.text(title,15,ink); heading.setMaxLines(2); heading.setEllipsize(android.text.TextUtils.TruncateAt.END); info.addView(heading);

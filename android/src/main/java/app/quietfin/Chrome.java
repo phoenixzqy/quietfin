@@ -11,13 +11,20 @@ import java.util.function.Consumer;
 import org.json.JSONArray;
 
 final class Chrome {
-    static final int INK = 0xff092d39, MINT = 0xff57e6c0, PAPER = 0xfff1f7f6;
+    static final int INK = 0xff102049, PEACH = 0xffff8975, PAPER = 0xfff3f5ff;
     private final Context context;
     boolean dark;
-    int paper(){return dark?0xff142126:PAPER;}
-    int card(){return dark?0xff23373f:Color.WHITE;}
-    int foreground(){return dark?0xffedf6f5:INK;}
-    int secondary(){return dark?0xffaac0c4:0xff486766;}
+    static final int MIDNIGHT=0xff020929, NAVY=0xff071b46, CORAL=0xffff6449;
+    int paper(){return dark?MIDNIGHT:PAPER;}
+    int card(){return dark?NAVY:Color.WHITE;}
+    int foreground(){return dark?0xfff8f8ff:INK;}
+    int secondary(){return dark?0xffb1bada:0xff505f83;}
+    int highlight(){return dark?PEACH:0xff5931bd;}
+    int ripple(){return dark?0x448454ff:0x225931bd;}
+    GradientDrawable selectedTab(){
+        GradientDrawable selected=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff5420c6,0xff8d18ca});
+        selected.setCornerRadius(dp(18));selected.setStroke(dp(1),0xffab71fa);return selected;
+    }
     int dialogTheme(){return dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert;}
     Chrome(Context context) { this.context = context; }
     int dp(int value) { return Math.round(context.getResources().getDisplayMetrics().density * value); }
@@ -38,7 +45,7 @@ final class Chrome {
     TextView action(String icon, String label, Runnable task) {
         TextView control = text(icon, 24, Color.WHITE);
         control.setContentDescription(label); control.setGravity(Gravity.CENTER);
-        control.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x3357e6c0), null, shape(Color.WHITE, 24)));
+        control.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(ripple()), null, shape(Color.WHITE, 24)));
         control.setOnClickListener(view -> task.run()); control.setFocusable(true);
         return control;
     }
@@ -57,7 +64,7 @@ final class Chrome {
             ImageView image=new ImageView(context);image.setImageBitmap(BitmapFactory.decodeByteArray(bytes,0,bytes.length));return image;
         }
         TextView icon=text(host.isEmpty()?"Q":host.substring(0,1).toUpperCase(java.util.Locale.ROOT),16,INK);
-        icon.setBackground(shape(0xffd5f6eb,14)); icon.setGravity(Gravity.CENTER); return icon;
+        icon.setBackground(shape(0xffe0e6ff,14)); icon.setGravity(Gravity.CENTER); return icon;
     }
     Bitmap wallpaper(int index,int sample){
         BitmapFactory.Options options=new BitmapFactory.Options();options.inSampleSize=sample;
