@@ -105,3 +105,41 @@ jobs:
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "Quietfin $TAG" --notes "$notes" *.zip *.apk SHA256SUMS
           fi
+      - name: Retain only the latest verified Quietfin draft
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          import json, os, re, subprocess
+
+          endpoint = f"repos/{os.environ['GITHUB_REPOSITORY']}/releases"
+          tag = os.environ['TAG']
+          def api(*args):
+              return subprocess.check_output(['gh', 'api', *args])
+
+          def managed(release):
+              name = release['tag_name']
+              return (release['draft'] and release['prerelease'] and
+                      release['author']['login'] == 'github-actions[bot]' and
+                      release['name'] == f'Quietfin {name}' and re.fullmatch(r'v\d+\.\d+\.\d+', name))
+
+          def version(name):
+              return tuple(map(int, name[1:].split('.')))
+
+          pages = json.loads(api('--paginate', '--slurp', endpoint + '?per_page=100'))
+          drafts = [release for page in pages for release in page if managed(release)]
+          current, = [release for release in drafts if release['tag_name'] == tag]
+          assets = {asset['name'] for asset in current['assets'] if asset['state'] == 'uploaded' and asset['size'] > 0}
+          if current['target_commitish'] != os.environ['GITHUB_SHA'] or not {'android-preview.apk', 'Quietfin-win32-x64.zip', 'SHA256SUMS'} <= assets:
+              raise SystemExit('Draft verification failed; keeping previous releases.')
+          if any(version(release['tag_name']) > version(tag) for release in drafts):
+              raise SystemExit('A newer draft exists; refusing to prune on a stale run.')
+          for release in drafts:
+              if version(release['tag_name']) >= version(tag):
+                  continue
+              path = f"{endpoint}/{release['id']}"
+              latest = json.loads(api(path))
+              if managed(latest) and latest['tag_name'] == release['tag_name']:
+                  api('--method', 'DELETE', path)
+                  print('Removed old draft:', latest['tag_name'])
