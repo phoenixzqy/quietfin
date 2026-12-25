@@ -647,7 +647,7 @@ function action(name,value){
     const target=byId(value)
     if(!target)return
     action('select',tabs.indexOf(target))
-    return focusRegion('address')
+    return focusRegion('page')
   }
   if(name==='focus-region')return focusRegion(value)
   if(name==='close-id'){
@@ -799,7 +799,7 @@ function shortcut(event,input){
         const ordered=groupOrder().flatMap(group=>tabs.filter(tab=>tab.group===group))
         const offset=input.shift?-1:1
         const index=cycle?(ordered.indexOf(current())+offset+tabs.length)%tabs.length:input.key==='9'?tabs.length-1:Number(input.key)-1
-        if(ordered[index]){action('select',tabs.indexOf(ordered[index]));focusRegion(current().url?'page':current().internal?'page':'address')}
+        if(ordered[index])action('activate-tab',ordered[index].view.webContents.id)
         return
       }
     }

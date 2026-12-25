@@ -114,7 +114,8 @@ browserUI.siteSelection((open,url,input,step)=>{
 })
 let currentAddress='',editing=false,firstClick=false
 function selectAddress(){address.focus();address.select();typed='';suggest()}
-address.onfocus=()=>{address.select();typed='';suggest()}
+address.onfocus=()=>{if(!editing){address.select();typed='';suggest()}}
+window.addEventListener('blur',()=>{if(!editing&&document.activeElement===address)address.blur()})
 address.onmousedown=event=>{firstClick=event.button===0&&document.activeElement!==address}
 address.onclick=()=>{
   if(firstClick&&address.selectionStart===address.selectionEnd)address.select()
@@ -122,6 +123,7 @@ address.onclick=()=>{
 }
 address.oninput=event=>{editing=true;typed=address.value;if(!event.isComposing)suggest()}
 address.onblur=()=>{
+  if(editing&&document.activeElement===address)return
   editing=false
   if(suggesting)address.value=currentAddress
   setTimeout(()=>{if(document.activeElement!==address)send('dismiss-sites')},120)
@@ -660,7 +662,6 @@ function drawState(state){
     currentAddress=nextAddress
     if(!editing&&!suggesting&&address.value!==currentAddress){
       address.value=currentAddress
-      if(document.activeElement===address)address.select()
     }
     previousTab=state.ids[state.index]
     if(!state.vertical)drawTabs(state)
@@ -712,7 +713,7 @@ function drawState(state){
     }
     button(items,'Browse as guest →',()=>send('guest'));(previous||pin).focus();return
   }
-  if(state.guest){find('main>p').textContent='One temporary tab. No bookmarks, history or downloads.';if(!state.url)address.focus();return}
+  if(state.guest){find('main>p').textContent='One temporary tab. No bookmarks, history or downloads.';return}
   if(state.panel==='settings')return settings(state,items)
   if(state.panel==='vault'){if(!preserveVault)vaultPage(items);return}
   if(state.panel==='downloads')return drawDownloads(element(items,'div','','download-list'))

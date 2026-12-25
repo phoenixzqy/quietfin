@@ -39,7 +39,7 @@ Folders are single-level and local to the profile. Existing and newly starred bo
 
 Open the Saved toolbar button or press Ctrl/Cmd+Shift+O to search bookmarks. Use the arrow keys and Enter to open a result, Escape to close, or Manage saved to edit the library. The address bar star still saves or removes the current page.
 
-Click a tab or press Cmd/Ctrl+L or Alt+D to select the address. A second click places the caret. Escape restores the current address. Use F6 or Shift+F6 to cycle among the tabs, address and content. In the tab strip, use Left/Right (Up/Down in vertical mode), Home or End to move focus, Enter/Space to activate, Delete to close, and Shift+F10 to open the tab menu. Ctrl+Tab and Ctrl+Shift+Tab switch tabs directly. Cmd/Ctrl+1–8 selects a tab by position; Cmd/Ctrl+9 selects the last tab.
+Click the address bar or press Cmd/Ctrl+L or Alt+D to select the address. A second click places the caret. Escape restores the current address. Use F6 or Shift+F6 to cycle among the tabs, address and content. In the tab strip, use Left/Right (Up/Down in vertical mode), Home or End to move focus, Enter/Space to activate, Delete to close, and Shift+F10 to open the tab menu. Ctrl+Tab and Ctrl+Shift+Tab switch tabs directly. Cmd/Ctrl+1–8 selects a tab by position; Cmd/Ctrl+9 selects the last tab.
 
 ## Inspect web pages
 
