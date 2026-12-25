@@ -1,5 +1,7 @@
 # Release gates
 
+Autofill: use synthetic values only. Add two logins for one HTTPS origin and a contact, edit, restart, fill by explicit selection and delete. Check that no submission occurs, unrelated origins and subframes receive no login, and hidden fields and nonempty contact fields remain unchanged. Verify lock and Guest isolation and that unavailable system encryption never results in plaintext storage. On Android verify opt-in, setting changes, provider prompts, split focus and Guest exclusion with a test provider.
+
 Bookmark folders: open an existing profile and check unfiled bookmarks. Create two folders, move and filter bookmarks, rename a folder, then restart and verify assignments. Check desktop Saved and Android Bookmarks, including search, JSON export, duplicate names and Guest isolation. Deleting a folder must keep its bookmarks unfiled. Removing and re-adding a bookmark must not restore a stale folder.
 
 Windows chrome: check native minimize, maximize, restore, Snap Layouts and close in the top row, without a second title bar. Check dragging and double-clicking empty space in both tab orientations, at minimum width and after changing DPI or theme. On desktop, open Saved over a web page, filter, navigate with arrows, open a result and verify Escape, outside click, lock and Guest dismiss the panel. Check the star still toggles the current bookmark.

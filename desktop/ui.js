@@ -306,6 +306,9 @@ function settings(state,items){
   preference('Browser theme',['System','Light','Dark'],theme,choice=>send('preference',{key:'theme',choice}))
   preference('Tab layout',['Horizontal','Vertical'],state.vertical?'Vertical':'Horizontal',()=>send('vertical'))
   element(items,'h2','Privacy and security')
+  const vault=element(items,'div','','preference')
+  element(vault,'span','Passwords and autofill')
+  button(vault,'Manage',()=>send('vault'))
   preference('Secure DNS',['System','Cloudflare (encrypted)'],state.secureDns==='cloudflare'?'Cloudflare (encrypted)':'System',
     choice=>send('preference',{key:'secureDns',choice:choice==='System'?'system':'cloudflare'}))
   element(items,'p','Cloudflare receives DNS queries when selected. Encrypted DNS enables encrypted TLS hostnames (ECH) on supported sites. If Cloudflare is unreachable, name resolution fails instead of falling back to unencrypted DNS.')
@@ -314,6 +317,67 @@ function settings(state,items){
   element(description,'strong',`PIN protection · ${state.protected?'On':'Off'}`)
   element(description,'p',state.protected?'Your library is encrypted. Quietfin locks when minimized or when the screen locks.':'Quietfin opens without a PIN. Your local library is not encrypted.')
   button(row,state.protected?'Turn off…':'Turn on…',()=>changeProtection(!state.protected))
+}
+const contactFields={name:'Full name',email:'Email',tel:'Phone','street-address':'Street address','address-level2':'City','address-level1':'State or region','postal-code':'Postal code','country-name':'Country'}
+function vaultPage(items){
+  const panel=element(items,'div','','vault')
+  element(panel,'p','Stored on this device using system encryption. Right-click a field on an HTTPS page and choose Autofill. Nothing is submitted automatically.')
+  const body=element(panel,'div')
+  const status=element(panel,'p');status.role='status'
+  async function refresh(request){
+    const result=await browserUI.vault(request)
+    if(!panel.isConnected)return
+    if(!result||result.error){status.textContent=result?.error||'Storage changed. Reopen this page.';return}
+    body.replaceChildren();status.textContent=''
+    for(const kind of ['login','contact']){
+      const heading=element(body,'div','','vault-heading')
+      element(heading,'h2',kind==='login'?'Passwords':'Contact and address')
+      button(heading,kind==='login'?'Add login':'Add contact',()=>edit({kind}))
+      const records=result.entries.filter(entry=>entry.kind===kind)
+      if(!records.length)element(body,'p',kind==='login'?'No saved logins.':'No saved contacts.')
+      for(const entry of records){
+        const row=element(body,'div','','preference')
+        const label=element(row,'div')
+        element(label,'strong',entry.origin||entry.name)
+        element(label,'p',entry.username||entry.email||entry.tel||'')
+        button(row,'Edit',()=>edit(entry))
+        button(row,'Delete',()=>{
+          row.replaceChildren();element(row,'span',`Delete ${entry.username||entry.name}?`)
+          button(row,'Cancel',()=>refresh());button(row,'Delete permanently',()=>refresh({id:entry.id,remove:true}))
+        })
+      }
+    }
+  }
+  function edit(entry){
+    body.replaceChildren();status.textContent=''
+    const form=element(body,'form','','vault-form');form.autocomplete='off'
+    const login=entry.kind==='login'
+    const fields=login?{origin:'HTTPS site (e.g. https://example.org)',username:'Username',password:entry.id?'New password (leave blank to keep)':'Password'}:contactFields
+    for(const [key,title] of Object.entries(fields)){
+      const label=element(form,'label',title)
+      const input=element(label,'input');input.name=key;input.value=entry[key]||''
+      input.type=key==='password'?'password':key==='origin'?'url':key==='email'?'email':'text'
+      input.required=login?key!=='password'||!entry.id:key==='name'
+      input.readOnly=key==='origin'&&!!entry.id
+      input.maxLength=key==='password'?4096:key==='username'?320:400
+      if(key==='password'){
+        input.autocomplete='new-password'
+        const generate=button(form,'Generate password',()=>{
+          const bytes=crypto.getRandomValues(new Uint8Array(24))
+          input.value=Array.from(bytes,byte=>'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[byte%64]).join('')
+          status.textContent='Generated a 24-character password. Save it before filling.'
+        });generate.type='button'
+      }
+    }
+    const footer=element(form,'footer')
+    button(footer,'Cancel',()=>refresh()).type='button';button(footer,'Save')
+    form.onsubmit=event=>{
+      event.preventDefault()
+      const data=Object.fromEntries(new FormData(form));refresh({...data,id:entry.id,kind:entry.kind})
+    }
+    form.querySelector('input:not([readonly])').focus()
+  }
+  refresh()
 }
 const clearDialog=find('#clear-history')
 find('#cancel-clear').onclick=()=>clearDialog.close()
@@ -540,6 +604,7 @@ function newTabPage(parent,state){
 let railSnapshot
 browserUI.listen(drawState)
 function drawState(state){
+  const preserveVault=state.panel==='vault'&&!state.locked&&!state.guest&&previousTab===state.ids[state.index]&&find('.vault')
   if(state.panel!=='settings'&&protection.open)protection.close()
   theme=state.theme||'System';applyTheme()
   address.placeholder=`Search ${state.engine||'DuckDuckGo'} or enter address`
@@ -586,7 +651,7 @@ function drawState(state){
   find('header').hidden=!!state.locked
   find('h1').textContent=state.guest?'Guest browsing':state.panel?state.titles[state.index]:'Quietfin'
   find('main>p').textContent=state.message||''
-  items.replaceChildren()
+  if(!preserveVault)items.replaceChildren()
   if(state.locked||state.vertical)tabs.replaceChildren()
   if(state.locked){query='';previousPanel=null;previousTab=null;notice.hidden=true;address.value='';find('#lock').onclick=null}
   else{
@@ -649,6 +714,7 @@ function drawState(state){
   }
   if(state.guest){find('main>p').textContent='One temporary tab. No bookmarks, history or downloads.';if(!state.url)address.focus();return}
   if(state.panel==='settings')return settings(state,items)
+  if(state.panel==='vault'){if(!preserveVault)vaultPage(items);return}
   if(state.panel==='downloads')return drawDownloads(element(items,'div','','download-list'))
   if(state.panel==='export'){
     button(items,'← Bookmarks',()=>send('bookmarks'))

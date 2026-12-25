@@ -23,6 +23,12 @@ New tabs use the address bar's search engine. On Android, tap the search box to 
 - Android tabs: Tap the tab count, then tap a group name to fold its list or **Edit** to rename it. Search includes folded groups. Long-press a tab or tap its **⋮** to pin, duplicate, move or close tabs. Reopen the last 20 closed web pages until lock or history clearing. With a hardware keyboard, use Ctrl+L/T/W/R/H/J/comma for the address bar, new tab, close, reload, history, downloads and settings. Ctrl+Shift+T reopens a closed page; Ctrl+Tab and Ctrl+Shift+Tab cycle tabs.
 - Video: open a standard HTML video fullscreen. Double-tap the outer 30% to skip 15 seconds on supported players. Android requests orientation based on media dimensions. Embedded players, live streams, DRM and OS rotation policies can limit this.
 
+## Passwords and autofill
+
+- Desktop: open **Settings → Passwords and autofill → Manage** to add, update or delete logins and contact details. Enter an HTTPS site and a username, then set or generate a password. Existing passwords are not displayed. Add logins manually; Quietfin does not monitor sign-ins. Right-click a visible field and choose **Autofill…**, check the destination and choose a saved entry. Quietfin does not submit the form. Login matching includes scheme, host and port. Only top-level HTTPS forms are supported; registration, embedded and multi-step forms may require manual entry. Contact filling uses standard autocomplete hints and skips nonempty fields.
+- The desktop vault is encrypted with Electron safeStorage even without a library PIN. If protected system storage is unavailable, the vault is unavailable. This is not protection from other software running as your OS user. Clearing browsing history does not delete vault entries. The selected website can read data once filled. Guest cannot manage or fill entries.
+- Android: **Settings → Passwords and autofill** opts into Android's WebView autofill service. Manage entries in the selected provider, not in Quietfin. The provider may sync data independently; choose a local-only provider for device-only storage. This option is off by default. No Quietfin account or sync service is used.
+
 ## Bookmark folders
 
 On desktop, open **Saved → Manage saved → New folder**. Move a bookmark with its folder selector. Select a folder to rename or delete it. The toolbar panel can also filter by folder. On Android, use **Bookmarks → Folders** to create a folder and **Edit** on a bookmark to move it. Select a folder before opening **Folders** to rename or delete it.

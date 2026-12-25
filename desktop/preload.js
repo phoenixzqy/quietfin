@@ -2,6 +2,7 @@ const {contextBridge,ipcRenderer}=require('electron')
 contextBridge.exposeInMainWorld('browserUI',{
   mac:process.platform==='darwin',
   windows:process.platform==='win32',
+  vault:request=>ipcRenderer.invoke('vault',request),
   savedState:handler=>ipcRenderer.on('saved-state',(_,open)=>handler(open)),
   send:(name,value)=>ipcRenderer.send('action',name,value),
   listen:handler=>ipcRenderer.on('state',(_,state)=>handler(state)),

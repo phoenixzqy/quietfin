@@ -253,3 +253,10 @@ progress{accent-color:var(--brand)}
 .entry select{max-width:30%}
 .entry:has(select){flex-wrap:wrap}
 .entry:has(select) .open{min-width:min(130px,100%)}
+.vault-heading,.vault-form footer{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.vault-heading button,.vault-form button{background:var(--brand);color:var(--card);font-weight:600}
+.vault .preference{overflow-wrap:anywhere}
+.vault-form{display:grid;gap:12px;max-width:520px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+.vault-form input{display:block;margin-top:5px;background:var(--page);border:1px solid var(--line);padding:10px}
+.vault-form [readonly]{opacity:.8}
+.vault-form footer{justify-content:flex-end}

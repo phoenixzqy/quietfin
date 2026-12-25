@@ -1,4 +1,5 @@
-const {app,BrowserWindow,WebContentsView,ipcMain,session,Menu,powerMonitor,nativeImage,dialog,clipboard,nativeTheme} = require('electron')
+const {app,BrowserWindow,WebContentsView,ipcMain,session,Menu,powerMonitor,nativeImage,dialog,clipboard,nativeTheme,safeStorage} = require('electron')
+const autofill=require('./autofill')
 const fs = require('node:fs')
 const path = require('node:path')
 const {web,destination,engines,derive,seal,open} = require('./core')
@@ -66,7 +67,7 @@ app.commandLine.appendSwitch('disable-background-networking')
 app.commandLine.appendSwitch('disable-component-update')
 if(!app.requestSingleInstanceLock()) app.quit()
 let win, profile, secret, file, guest, fullscreen=false
-const internalPages={settings:'Settings',tabs:'All tabs',bookmarks:'Saved',history:'History',downloads:'Downloads',apps:'Installed web apps',export:'Export bookmarks'}
+const internalPages={settings:'Settings',vault:'Passwords and autofill',tabs:'All tabs',bookmarks:'Saved',history:'History',downloads:'Downloads',apps:'Installed web apps',export:'Export bookmarks'}
 let downloads
 const tabs=[]
 const closedTabs=[]
@@ -145,7 +146,7 @@ function render(message=''){
   const tabState={ids:tabs.map(tab=>tab.view.webContents.id),titles:tabs.map(tab=>internalPages[tab.internal]||tab.view.webContents.getTitle()||tab.url||'New tab'),
     index:profile.index,split:split?{...profile.split,order:groupOrder()}:null,tabOptions:profile.tabOptions,vertical:profile.vertical,sidebarPinned:profile.sidebarPinned,theme:profile.theme}
   sidebar.webContents.send('state',profile.vertical&&!guest?{...tabState,urls:profile.urls,tabIcons:tabs.map(tab=>profile.details?.[tab.url]?.icon)}:{locked:true})
-  win.webContents.send('state',{...profile,...tabState,panel:current()?.internal,message,guest:!!guest,protected:!!secret,engines:Object.keys(engines),
+  win.webContents.send('state',{...profile,vault:undefined,...tabState,panel:current()?.internal,message,guest:!!guest,protected:!!secret,engines:Object.keys(engines),
     canInstall:!!candidate,installedName:candidate?installedApp(candidate.start)?.name:null,
     url:current()?.url})
 }
@@ -235,9 +236,30 @@ function moreMenu(anchor){
   Menu.buildFromTemplate([
     item('saved','Saved',()=>action('bookmarks')),item('history','History',()=>action('history')),
     item('install','Downloads',()=>action('downloads')),item('tabs','All tabs',()=>action('tabs')),item('apps','Installed web apps',()=>action('apps')),
-    separator,orientationItem(),item('settings','Settings',()=>action('settings')),
+    separator,orientationItem(),item('saved','Passwords and autofill',()=>action('vault')),item('settings','Settings',()=>action('settings')),
     item('guest','Browse as guest',()=>action('guest'))
   ]).popup({window:win,x,y:profile.vertical?43:82})
+}
+async function autofillMenu(tab,frame){
+  const owner=profile,blob=owner.vault,page=tab.view.webContents,url=page.getURL(),origin=autofill.originOf(url)
+  const valid=()=>profile===owner&&owner.vault===blob&&inspectableTab()===tab&&!page.isDestroyed()&&page.mainFrame===frame&&page.getURL()===url&&!page.isLoadingMainFrame()&&!page.isDevToolsOpened()
+  if(!origin||!valid())return
+  try{
+    const entries=await autofill.read(safeStorage,owner.vault)
+    if(!valid())return
+    const choices=entries.filter(entry=>entry.kind==='contact'||entry.origin===origin)
+    const rows=choices.map(entry=>({label:(entry.kind==='login'?`Login: ${entry.username}`:`Contact: ${entry.name}`).replaceAll('&','&&'),click:async()=>{
+      if(!valid())return
+      try{
+        const data=JSON.stringify(entry)
+        const code=`(${autofill.fillForm.toString()})(${JSON.stringify(origin)},${data})`
+        const filled=await page.executeJavaScriptInIsolatedWorld(1002,[{code}])
+        if(!filled&&valid())notice('Select a matching field in a secure form.')
+      }catch{if(valid())notice('Could not fill this form.')}
+    }}))
+    Menu.buildFromTemplate([{label:`Fill on ${origin}`,enabled:false},...rows,separator,
+      {label:'Manage passwords and autofill…',click:()=>{if(valid())action('vault')}}]).popup({window:win})
+  }catch{if(valid())notice('Secure storage is unavailable. No data was filled.')}
 }
 function pageMenu(tab,params){
   if(!profile||!tabs.includes(tab)||!tab.view.getVisible())return
@@ -253,6 +275,8 @@ function pageMenu(tab,params){
     item('link','Copy link address',()=>clipboard.writeText(linkURL)))
   if(mediaType==='image')group(item('image','Copy image',()=>page.copyImageAt(params.x,params.y)),
     ...(web(srcURL)?[item('tabs','Open image in new tab',()=>action('new',srcURL)),item('install','Save image as…',()=>page.downloadURL(srcURL))]:[]))
+  const frame=params.frame
+  if(isEditable&&frame===page.mainFrame&&autofill.originOf(page.getURL()))group(item('saved','Autofill…',()=>autofillMenu(tab,frame)))
   if(isEditable)group(...['undo','cut','copy','paste','selectAll'].map((command,index)=>
     item(['undo','cut','copy','paste','select'][index],['Undo','Cut','Copy','Paste','Select all'][index],()=>page[command](),!!editFlags['can'+command[0].toUpperCase()+command.slice(1)])))
   else if(selectionText)group(item('copy','Copy',()=>page.copy()))
@@ -810,6 +834,23 @@ app.whenReady().then(()=>{
     ...(windows?{titleBarStyle:'hidden',titleBarOverlay:caption()}:{}),
     webPreferences:{preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true,devTools:false}})
   downloads=require('./downloads')(sites,win,()=>guest?null:profile,save,notice)
+  ipcMain.handle('vault',async(event,request)=>{
+    const owner=profile,blob=owner?.vault
+    const valid=()=>owner&&owner===profile&&!guest&&event.senderFrame===win.webContents.mainFrame&&current()?.internal==='vault'&&owner.vault===blob
+    if(!valid())return null
+    try{
+      let entries=await autofill.read(safeStorage,blob)
+      if(!valid())return null
+      if(request){
+        try{entries=autofill.update(entries,request)}catch{return {error:'Check the HTTPS site, required fields and duplicate logins.'}}
+        const encrypted=await safeStorage.encryptStringAsync(JSON.stringify(entries))
+        if(!valid())return null
+        owner.vault=encrypted.toString('base64')
+        try{save()}catch{owner.vault=blob;return {error:'Could not save changes.'}}
+      }
+      return {entries:entries.map(({password,...summary})=>summary)}
+    }catch{return {error:'Cannot unlock secure storage. Check your operating system keychain.'}}
+  })
   ipcMain.on('menu-icons',(event,images)=>{
     if(event.senderFrame!==win.webContents.mainFrame)return
     for(const [name,url] of Object.entries(images)){

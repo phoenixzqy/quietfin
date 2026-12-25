@@ -95,6 +95,7 @@ public class Browser extends Activity {
     }
 
     private void clearSession() {
+        cancelAutofill();
         hideSuggestions();
         setWebInspection(false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -166,6 +167,7 @@ public class Browser extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setPadding(dp(12),dp(6),dp(6),dp(6)); bar.setGravity(Gravity.CENTER_VERTICAL);
         address = new EditText(this); address.setSingleLine(); address.setSelectAllOnFocus(true);
+        address.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         updateSearchHint();
         address.setSaveEnabled(false);
         address.setPadding(dp(18),0,dp(16),0); address.setTextSize(16);
@@ -400,6 +402,34 @@ public class Browser extends Activity {
         }
     }
 
+    private void cancelAutofill(){
+        android.view.autofill.AutofillManager manager=getSystemService(android.view.autofill.AutofillManager.class);
+        if(manager!=null)manager.cancel();
+    }
+
+    private void autofillSettings(){
+        boolean enabled=library.data.optBoolean("systemAutofill",false);
+        dialog=sheet().setTitle("Passwords and autofill")
+            .setMessage("Android can offer saved passwords and contact details in web forms. Your selected provider handles saving and may sync data according to its settings. Quietfin does not receive a copy of its vault. Choose a local-only provider to keep data on this device.")
+            .setPositiveButton(enabled?"Turn off":"Turn on",(box,which)->{
+                cancelAutofill();
+                try{library.data.put("systemAutofill",!enabled);}catch(JSONException error){throw new IllegalStateException(error);}
+                for(WebView page:tabs)configureAutofill(page);
+                save();settings();
+            }).setNegativeButton("Cancel",null)
+            .setNeutralButton("System settings",(box,which)->{
+                try{startActivity(new Intent("android.settings.AUTOFILL_SETTINGS"));}
+                catch(ActivityNotFoundException|SecurityException error){
+                    toast("Search Settings for Passwords and autofill");
+                    startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));
+                }
+            }).show();
+    }
+
+    private void configureAutofill(WebView page){
+        page.setImportantForAutofill(library.data.optBoolean("systemAutofill",false)?View.IMPORTANT_FOR_AUTOFILL_YES:View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+    }
+
     private void settings() {
         Panel panel=new Panel("Settings");
         panel.section("Browsing");
@@ -408,6 +438,7 @@ public class Browser extends Activity {
         panel.action("Theme",library.data.optString("theme","System"),()->chooseSetting(3));
         panel.action("Page text size",library.data.optInt("textZoom",100)+"%",()->chooseSetting(1));
         panel.section("Privacy and security");
+        panel.action("Passwords and autofill",library.data.optBoolean("systemAutofill",false)?"Android provider · On":"Off",this::autofillSettings);
         panel.action("PIN protection",library.hasPin()?"On · Library encrypted":"Off · Library not encrypted",this::protection);
         panel.action("Secure DNS","Android Private DNS",this::privateDns);
         panel.section("Developer tools");
@@ -533,6 +564,7 @@ public class Browser extends Activity {
 
     private WebView create(String url) {
         WebView page = new WebView(this); tabs.add(page);
+        configureAutofill(page);
         if(split!=null)split.owner(active).pages.add(page);
         WebSettings settings = page.getSettings();
         settings.setTextZoom(library.data.optInt("textZoom",100));
@@ -682,6 +714,7 @@ public class Browser extends Activity {
     }
 
     private void focusPane(WebView page){
+        if(active!=page)cancelAutofill();
         hideSuggestions();address.clearFocus();active=page;page.requestFocus();address.setText(tabUrl(page));
         for(TabGroup group:split.groups()){
             group.frame.setBackgroundColor(group.shown==page?chrome.highlight():chrome.paper());
@@ -706,7 +739,7 @@ public class Browser extends Activity {
     private void divide(WebView page,WebView other,boolean stacked){
         if(split!=null&&split.groups().size()>=4){toast("Four groups maximum");return;}
         View bounds=split==null?stage:split.owner(page).frame;
-        if(stacked?bounds.getHeight()<dp(268):bounds.getWidth()<dp(332)){
+        if(stacked?bounds.getHeight()<dp(240+SplitPane.GAP_DP):bounds.getWidth()<dp(304+SplitPane.GAP_DP)){
             toast("Not enough space. Rotate the device or resize the pane.");return;
         }
         if(split==null){split=new TabGroup(page,"Group 1");split.pages.addAll(tabs);}
@@ -776,6 +809,7 @@ public class Browser extends Activity {
     }
 
     private void select(WebView page) {
+        if(active!=page)cancelAutofill();
         hideSuggestions();address.clearFocus();
         if(split!=null){
             TabGroup group=split.owner(page);
