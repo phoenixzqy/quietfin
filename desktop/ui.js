@@ -265,7 +265,7 @@ function element(parent,tag,text,kind){
 function favicon(parent,url,detail){
   const icon=element(parent,'span','','favicon')
   if(url&&!detail?.icon?.startsWith('data:image/png;base64,')){
-    icon.textContent=new URL(url).hostname[0].toUpperCase()
+    icon.textContent=new URL(url).hostname.replace(/^www\./,'')[0]?.toUpperCase()||''
     return
   }
   const image=element(icon,'img')
@@ -544,7 +544,7 @@ function drawTabs(state){
       select.setAttribute('aria-selected',String(index===state.index))
       select.setAttribute('aria-haspopup','menu')
       select.setAttribute('aria-label',[title,state.split&&name,options?.pinned&&'Pinned',options?.muted&&'Muted'].filter(Boolean).join(', '))
-      favicon(select,state.urls[index],isRail?{icon:state.tabIcons[index]}:state.details?.[state.urls[index]])
+      favicon(select,state.urls[index],{icon:state.tabIcons[index]})
       element(select,'span',title,'caption')
       if(options?.muted)element(select,'span','Muted','muted')
       const close=button(item,'',()=>send('close-id',state.ids[index]));close.title='Close tab';close.tabIndex=-1;close.setAttribute('aria-label',`Close tab: ${title}`)

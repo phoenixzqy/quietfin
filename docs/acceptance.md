@@ -1,5 +1,7 @@
 # Release gates
 
+Desktop favicons: serve a page with a delayed HTTPS CDN icon. Change the path with pushState before and after the icon loads. Check both tab layouts and address suggestions retain the icon. Replace the icon while a request is pending and verify the newest icon wins. Check that another origin never inherits it and that www.example.test falls back to E in both surfaces.
+
 Autofill: use synthetic values only. Add two logins for one HTTPS origin and a contact, edit, restart, fill by explicit selection and delete. Check that no submission occurs, unrelated origins and subframes receive no login, and hidden fields and nonempty contact fields remain unchanged. Verify lock and Guest isolation and that unavailable system encryption never results in plaintext storage. On Android verify opt-in, setting changes, provider prompts, split focus and Guest exclusion with a test provider.
 
 Bookmark folders: open an existing profile and check unfiled bookmarks. Create two folders, move and filter bookmarks, rename a folder, then restart and verify assignments. Check desktop Saved and Android Bookmarks, including search, JSON export, duplicate names and Guest isolation. Deleting a folder must keep its bookmarks unfiled. Removing and re-adding a bookmark must not restore a stale folder.

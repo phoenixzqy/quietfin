@@ -47,6 +47,8 @@ function suggestSites({input,left,top,width,dark,step}){
   const [windowWidth,windowHeight]=win.getContentSize()
   const limit=Math.min(6,Math.floor((windowHeight-top)/48))
   const matches=visitedSites(profile.history,profile.details,input).slice(0,Math.max(0,limit))
+  const iconFor=siteIcons(profile)
+  for(const match of matches)match.icon=iconFor(match.url)
   if(!matches.length)return dismissSites()
   results=matches
   highlight=step?(highlight+step+results.length+1)%(results.length+1):-1
@@ -55,6 +57,16 @@ function suggestSites({input,left,top,width,dark,step}){
   dropdown.webContents.send('matches',results,highlight,dark)
   dropdown.setVisible(true)
   win.webContents.send('site-selection',true,results[highlight]?.url||'',input,step)
+}
+function siteIcons({details={},history=[]}){
+  const origins=new Map()
+  for(const url of new Set([...history,...Object.keys(details)])){
+    const icon=details[url]?.icon
+    if(!icon?.startsWith('data:image/png;base64,')||!web(url))continue
+    const {origin}=new URL(url)
+    if(!origins.has(origin))origins.set(origin,icon)
+  }
+  return url=>details[url]?.icon||(web(url)?origins.get(new URL(url).origin):undefined)
 }
 function chooseSite(url){
   if(!profile||guest||!results.some(entry=>entry.url===url)||!profile.history.includes(url))return
@@ -145,7 +157,8 @@ function render(message=''){
   const candidate=!guest&&siteWindow(current()?.url)
   const tabState={ids:tabs.map(tab=>tab.view.webContents.id),titles:tabs.map(tab=>internalPages[tab.internal]||tab.view.webContents.getTitle()||tab.url||'New tab'),
     index:profile.index,split:split?{...profile.split,order:groupOrder()}:null,tabOptions:profile.tabOptions,vertical:profile.vertical,sidebarPinned:profile.sidebarPinned,theme:profile.theme}
-  sidebar.webContents.send('state',profile.vertical&&!guest?{...tabState,urls:profile.urls,tabIcons:tabs.map(tab=>profile.details?.[tab.url]?.icon)}:{locked:true})
+  tabState.tabIcons=profile.urls.map(siteIcons(profile))
+  sidebar.webContents.send('state',profile.vertical&&!guest?{...tabState,urls:profile.urls}:{locked:true})
   win.webContents.send('state',{...profile,vault:undefined,...tabState,panel:current()?.internal,message,guest:!!guest,protected:!!secret,engines:Object.keys(engines),
     canInstall:!!candidate,installedName:candidate?installedApp(candidate.start)?.name:null,
     url:current()?.url})
@@ -447,9 +460,16 @@ function create(url='',restoring=false,group=0,webContents=null){
     profile.history=[url,...profile.history.filter(item=>item!==url)].slice(0,500)
     save();render()
   }
-  page.on('did-navigate',(event,url)=>visited(event,url))
+  let iconRequest=0
+  page.on('did-navigate',(event,url)=>{iconRequest++;visited(event,url)})
   page.on('did-stop-loading',()=>{tab.restoring=false})
-  page.on('did-navigate-in-page',visited)
+  page.on('did-navigate-in-page',(event,url,main)=>{
+    if(main&&!guest&&profile&&tabs.includes(tab)&&web(tab.url)&&web(url)&&new URL(tab.url).origin===new URL(url).origin){
+      const icon=profile.details?.[tab.url]?.icon
+      if(icon&&!profile.details[url]?.icon)profile.details[url]={...profile.details[url],icon}
+    }
+    visited(event,url,main)
+  })
   function metadata(url,fields){
     if(guest||!profile||!tabs.includes(tab)||tab.url!==url||!web(url))return
     profile.details??={}
@@ -462,11 +482,13 @@ function create(url='',restoring=false,group=0,webContents=null){
     const url=page.getURL()
     if(!web(url))return
     const origin=new URL(url).origin
+    const request=++iconRequest
+    const currentDocument=()=>request===iconRequest&&!page.isDestroyed()&&tabs.includes(tab)&&web(tab.url)&&new URL(tab.url).origin===origin&&page.getURL()===tab.url
     for(const icon of [...new Set([...icons,origin+'/favicon.ico'])].slice(0,4)){
       if(!web(icon))continue
       const source=new URL(icon)
       if(source.username||source.password||source.origin!==origin&&(source.protocol!=='https:'||source.port))continue
-      if(tab.url!==url||page.isDestroyed())return
+      if(!currentDocument())return
       try{
         const response=await page.session.fetch(icon,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(5000)})
         const type=response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
@@ -479,7 +501,7 @@ function create(url='',restoring=false,group=0,webContents=null){
           chunks.push(chunk)
         }
         if(!size||size>262144)continue
-        if(tab.url!==url||page.isDestroyed())return
+        if(!currentDocument())return
         const data=Buffer.concat(chunks).toString('base64')
         const encoded=await page.executeJavaScriptInIsolatedWorld(1002,[{code:`(async()=>{
           const bytes=Uint8Array.from(atob('${data}'),char=>char.charCodeAt(0))
@@ -490,7 +512,8 @@ function create(url='',restoring=false,group=0,webContents=null){
             canvas.getContext('2d').drawImage(image,0,0,32,32);return canvas.toDataURL()
           }finally{URL.revokeObjectURL(src)}
         })()`}])
-        if(encoded?.startsWith('data:image/png;base64,')){metadata(url,{icon:encoded});return}
+        if(!currentDocument())return
+        if(encoded?.startsWith('data:image/png;base64,')){metadata(tab.url,{icon:encoded});return}
       }catch{continue}
     }
   })
